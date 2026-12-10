@@ -57,6 +57,15 @@
     document.getElementById('advice').textContent = t('adv' + r.level) + (why ? '  ·  ' + t('why') + ': ' + why : '');
   }
 
+  // live.js calls this with today's real Mysuru weather
+  window.UsiruSim = {
+    setFromWeather(w) {
+      opts.cloudy = !!w.cloudy; opts.hot = !!w.hot;
+      document.querySelectorAll('#toggles .tg').forEach(el => el.classList.toggle('on', !!opts[el.dataset.k]));
+      render();
+    }
+  };
+
   window.I18N.onChange(render);
   window.addEventListener('resize', render);
   render();

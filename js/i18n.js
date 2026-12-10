@@ -1,13 +1,14 @@
 /* Tiny language switch. Kannada text lives in the HTML; English is here. */
 (function () {
   const EN = {
-    navHome: 'Home', navSim: 'Tonight', navHow: 'How it works', navFarmer: 'Farmer page',
+    navHome: 'Home', navLive: 'Live', navSim: 'Tonight',
+    liveTitle: 'Live from the pond', liveNote: 'These numbers come straight from the pond unit sensors. If the device is not online, nothing made-up is shown here.', navHow: 'How it works', navFarmer: 'Farmer page',
     pill: 'LEAP Hackathon 2026 · Agritech',
     heroTitle: 'Warn the farmer before the pond runs out of oxygen at night',
     heroLead: 'Fish ponds lose oxygen between midnight and dawn and the fish die. USIRU estimates oxygen from pH, water temperature and light, and tells the farmer about tonight\'s danger hours in advance.',
-    f1: 'No costly oxygen sensor', f2: 'Works without internet (LoRa)', f3: 'Kannada SMS and a house alarm', heroCta: 'See tonight', heroCta2: 'Farmer page',
+    f1: 'No costly oxygen sensor', f2: 'Works without internet (LoRa)', f3: 'Kannada SMS and a house alarm', heroCta: 'See live data', heroCta2: 'Farmer page',
     s1k: 'Costly DO sensor', s1v: 'Not needed', s2k: 'Internet', s2v: 'Not needed (LoRa)', s3k: 'Alerts', s3v: 'SMS + house alarm', s4k: 'Language',
-    simTitle: 'How will tonight be?',
+    simTitle: 'How will tonight be? (model)',
     simLead: 'Pick today\'s conditions. The same math model that runs inside the pond unit calculates 24 hours of oxygen.',
     tCloudy: 'Cloudy day', tHot: 'Hot day', tAlgae: 'Algae crash', tLow: 'Low water', tPump: 'Pump on in daytime',
     chartNote: 'Thick line = oxygen (mg/L). Red dotted line = 3 mg/L danger level. Yellow band = power hours (9–16).',
