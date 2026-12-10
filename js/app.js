@@ -23,9 +23,9 @@
     const y = v => T + (1 - Math.min(v, maxY) / maxY) * (H - T - B);
     g.clearRect(0, 0, W, H);
     // night shading
-    g.fillStyle = 'rgba(0,0,0,.035)'; g.fillRect(x(r.sunset), T, x(r.sunrise + 1440) - x(r.sunset), H - T - B);
+    g.fillStyle = 'rgba(14,107,104,.06)'; g.fillRect(x(r.sunset), T, x(r.sunrise + 1440) - x(r.sunset), H - T - B);
     // power window
-    g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(x(r.winStart), T, x(r.winEnd) - x(r.winStart), H - T - B);
+    g.fillStyle = 'rgba(224,160,48,.14)'; g.fillRect(x(r.winStart), T, x(r.winEnd) - x(r.winStart), H - T - B);
     // grid
     g.strokeStyle = '#eceef0'; g.fillStyle = '#5f6b76'; g.font = '12px Noto Sans, sans-serif'; g.lineWidth = 1;
     for (let v = 0; v <= maxY; v += 2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke(); g.fillText(v, 8, y(v) + 4); }
@@ -39,7 +39,7 @@
     g.strokeStyle = '#c3c9ce'; g.beginPath();
     r.pts.forEach((p, i) => i ? g.lineTo(x(p.tot), y(p.sat)) : g.moveTo(x(p.tot), y(p.sat))); g.stroke();
     // DO
-    g.strokeStyle = '#0f6e63'; g.lineWidth = 3; g.beginPath();
+    g.strokeStyle = '#0e6b68'; g.lineWidth = 3; g.beginPath();
     r.pts.forEach((p, i) => i ? g.lineTo(x(p.tot), y(p.DO)) : g.moveTo(x(p.tot), y(p.DO))); g.stroke();
     // danger marker
     if (r.danger) { g.fillStyle = '#c62828'; g.beginPath(); g.arc(x(r.danger.tot), y(r.danger.DO), 6, 0, 7); g.fill(); }

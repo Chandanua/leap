@@ -9,7 +9,7 @@
     simTitle: 'How will tonight be? (simulator)',
     simLead: 'Pick today\'s conditions. The same math model that runs inside the pond unit calculates 24 hours of oxygen.',
     tCloudy: 'Cloudy day', tHot: 'Hot day', tAlgae: 'Algae crash', tLow: 'Low water', tPump: 'Pump on in daytime',
-    chartNote: 'Thick line = oxygen (mg/L). Red dotted line = 3 mg/L danger level. Grey band = power hours (9–16).',
+    chartNote: 'Thick line = oxygen (mg/L). Red dotted line = 3 mg/L danger level. Yellow band = power hours (9–16).',
     kLow: 'Oxygen at dawn', kDanger: 'Danger time', kPeak: 'Daytime peak',
     howTitle: 'How it works',
     h1: 'Measures', h1p: 'pH, surface and bottom temperature, light, water level and pump water flow.',
