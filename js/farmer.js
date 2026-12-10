@@ -140,7 +140,7 @@
     const lang = useLang();
     const L = TXT[lang];
     return h('div', null,
-      h('section', { className: 'hero' }, h('h1', null, L.title), h('p', { className: 'lead' }, L.lead)),
+      h('section', { className: 'hero simple' }, h('h1', null, L.title), h('p', { className: 'lead' }, L.lead)),
       h(Settings, { L }),
       h(TonightCheck, { L }));
   }
