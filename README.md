@@ -20,7 +20,7 @@ js/model.js       oxygen model (same math as firmware/UsiruPond/usiru_model.h)
 js/i18n.js        Kannada / English switch
 js/app.js         home page simulator + chart
 js/farmer.js      React farmer page
-render.yaml       Render static-site settings
+js/live.js        live pond data + Mysuru weather
 ```
 
 ## Run on your laptop
