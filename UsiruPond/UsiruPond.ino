@@ -49,6 +49,7 @@
 #include <ArduinoOTA.h>
 #include <Update.h>
 #include <HTTPUpdate.h>
+#include <HTTPClient.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <LiquidCrystal_I2C.h>
@@ -56,7 +57,7 @@
 #include "usiru_model.h"
 
 // ------------------------------------------------------------------ version + secrets
-#define FW_VERSION   "USIRU-POND 1.0.0"
+#define FW_VERSION   "USIRU-POND 1.1.0"
 #define AP_SSID      "USIRU-POND"
 #define AP_PASS      "usiru1234"
 #define WIFI_SSID    "git-push-and-pray"     // phone hotspot / router with internet (optional)
@@ -66,6 +67,9 @@
 #define OTA_HOST     "usiru-pond"
 #define OTA_PASS     "usiru-ota"
 #define OTA_URL      "https://github.com/Chandanua/leap/releases/latest/download/UsiruPond.ino.bin"
+// Live dashboard: every reading is posted here when the board has internet WiFi.
+// The website https://git-push-and-pray.onrender.com reads the newest one. CLOUD OFF stops it.
+#define CLOUD_URL    "https://ntfy.sh/usiru-gpp-pond-2026"
 #define DEF_OWNER    "+919999999999"         // change with OWNER +91...
 #define DEF_HELPER   ""
 #define DEF_OFFICER  ""
@@ -113,7 +117,7 @@ struct Settings {
   int sunrise, sunset;
   float margin;
   bool kn, demo, calls, swap;
-  String wifiSsid, wifiPass, otaUrl;
+  String wifiSsid, wifiPass, otaUrl, cloudUrl;
 } S;
 
 void loadSettings() {
@@ -136,6 +140,7 @@ void loadSettings() {
   S.wifiSsid = prefs.getString("wssid", WIFI_SSID);
   S.wifiPass = prefs.getString("wpass", WIFI_PASS);
   S.otaUrl   = prefs.getString("ota", OTA_URL);
+  S.cloudUrl = prefs.getString("cloud", CLOUD_URL);
   prefs.end();
 }
 
@@ -149,7 +154,7 @@ void saveSettings() {
   prefs.putInt("sr", S.sunrise); prefs.putInt("ss", S.sunset);
   prefs.putFloat("mrg", S.margin);
   prefs.putBool("kn", S.kn); prefs.putBool("demo", S.demo); prefs.putBool("calls", S.calls); prefs.putBool("swap", S.swap);
-  prefs.putString("wssid", S.wifiSsid); prefs.putString("wpass", S.wifiPass); prefs.putString("ota", S.otaUrl);
+  prefs.putString("wssid", S.wifiSsid); prefs.putString("wpass", S.wifiPass); prefs.putString("ota", S.otaUrl); prefs.putString("cloud", S.cloudUrl);
   prefs.end();
 }
 
@@ -844,6 +849,58 @@ void webBegin() {
   MDNS.addService("http", "tcp", 80);
 }
 
+// ------------------------------------------------------------------ CLOUD (live website)
+// The HTTPS post runs in its own task on core 0, so loop() never waits for the internet.
+String statusJson();
+static char cloudBuf[1400];
+static volatile bool cloudPending = false;
+static volatile int cloudLastCode = 0;
+static unsigned long cloudAt = 0, cloudSentOk = 0;
+static int cloudSig = -1;
+portMUX_TYPE cloudMux = portMUX_INITIALIZER_UNLOCKED;
+
+void cloudTask(void *) {
+  static char local[1400];
+  for (;;) {
+    if (cloudPending) {
+      portENTER_CRITICAL(&cloudMux); strncpy(local, cloudBuf, sizeof(local)); local[sizeof(local) - 1] = 0; cloudPending = false; portEXIT_CRITICAL(&cloudMux);
+      if (WiFi.status() == WL_CONNECTED && S.cloudUrl.length() > 8) {
+        WiFiClientSecure tls; tls.setInsecure();
+        HTTPClient http; http.setTimeout(6000); http.setConnectTimeout(5000);
+        if (http.begin(tls, S.cloudUrl)) {
+          http.addHeader("Content-Type", "application/json");
+          int code = http.POST((uint8_t *)local, strlen(local));
+          cloudLastCode = code; if (code == 200) cloudSentOk = millis();
+          http.end();
+        } else cloudLastCode = -100;
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+}
+
+void cloudBegin() { xTaskCreatePinnedToCore(cloudTask, "cloud", 8192, nullptr, 1, nullptr, 0); }
+
+String cloudState() {
+  if (S.cloudUrl.length() <= 8) return "off";
+  if (!staOk) return "no internet WiFi";
+  if (cloudSentOk && millis() - cloudSentOk < 300000UL) return "ok";
+  return cloudLastCode ? "error " + String(cloudLastCode) : "waiting";
+}
+
+
+void cloudLoop() {
+  if (!staOk || S.cloudUrl.length() <= 8 || cloudPending) return;
+  unsigned long now = millis();
+  int sig = (int)live * 100 + (int)tonight * 10 + (AL.open ? 4 : 0) + (pumpOn ? 1 : 0);
+  unsigned long every = S.demo ? 20000UL : 120000UL;           // keep inside the free relay's limits
+  bool changed = sig != cloudSig && now - cloudAt > 10000UL;    // send at once when the verdict/pump/alarm changes
+  if (cloudAt && !changed && now - cloudAt < every) return;
+  cloudAt = now; cloudSig = sig;
+  String j = statusJson();
+  portENTER_CRITICAL(&cloudMux); strncpy(cloudBuf, j.c_str(), sizeof(cloudBuf)); cloudBuf[sizeof(cloudBuf) - 1] = 0; cloudPending = true; portEXIT_CRITICAL(&cloudMux);
+}
+
 void wifiLoop() {
   web.handleClient();
   ArduinoOTA.handle();
@@ -871,7 +928,8 @@ String statusJson() {
   j += "\"lora\":\"" + String(loraOk ? "OK" : "MISSING") + "\",";
   j += "\"wifi\":\"" + String(staOk ? WiFi.localIP().toString() : String("hotspot only")) + "\",";
   j += "\"kcal\":" + String(model.kcal, 2) + ",\"nightRate\":" + String(model.nightRate, 2) + ",\"lastNightRate\":" + String(model.lastNightRate, 2) + ",";
-  j += "\"fallback\":" + String(model.usedFallback ? 1 : 0);
+  j += "\"fallback\":" + String(model.usedFallback ? 1 : 0) + ",";
+  j += "\"dev\":\"pond\",\"up\":" + String(millis() / 1000) + ",\"cloud\":\"" + cloudState() + "\"";
   j += "}";
   return j;
 }
@@ -904,6 +962,7 @@ String diagText() {
   s += n ? "\n" : " none\n";
   s += "LCD " + String(lcd ? "OK" : "MISSING") + "  GSM " + (gsmPresent ? "OK" : "MISSING") + " CSQ " + String(gsmCsq) + "  LoRa " + (loraOk ? "OK" : "MISSING") + "\n";
   s += "Hotspot " AP_SSID " " + WiFi.softAPIP().toString() + "  STA " + (staOk ? WiFi.localIP().toString() : String("not connected")) + "\n";
+  s += "Cloud " + cloudState() + "  " + S.cloudUrl + "\n";
   s += "Free heap " + String(ESP.getFreeHeap()) + "\n";
   return s;
 }
@@ -913,7 +972,7 @@ const char *HELP_TXT =
   "STATUS DIAG GSMDIAG HELP | OWNER/HELPER/OFFICER +91.. | ALK x | DO x | CAL 6.86 / CAL 4.00\n"
   "WINDOW hh:mm-hh:mm | SUNRISE hh:mm | SUNSET hh:mm | TIME hh:mm | MARGIN x\n"
   "PUMPS ON/OFF/AUTO | DEMO ON/OFF | CALLS ON/OFF | LANG KN/EN | SWAP | VERDICT\n"
-  "TESTSMS | TESTCALL | OK | WIFI <ssid> <pass> | OTA | OTAURL <url> | REBOOT\n";
+  "TESTSMS | TESTCALL | OK | WIFI <ssid> <pass> | OTA | OTAURL <url> | CLOUD <url>/OFF/NOW | REBOOT\n";
 
 String handleCommand(String cmd, const String &from) {
   cmd.trim();
@@ -969,6 +1028,10 @@ String handleCommand(String cmd, const String &from) {
     saveSettings(); WiFi.disconnect(); WiFi.begin(S.wifiSsid.c_str(), S.wifiPass.c_str());
     return "WiFi joining " + S.wifiSsid;
   }
+  if (up == "CLOUD OFF") { S.cloudUrl = ""; saveSettings(); return "Cloud upload OFF"; }
+  if (up == "CLOUD NOW") { cloudAt = 0; cloudSig = -1; return "Cloud: sending now (" + cloudState() + ")"; }
+  if (up == "CLOUD ON") { S.cloudUrl = CLOUD_URL; saveSettings(); return "Cloud " + S.cloudUrl; }
+  if (up.startsWith("CLOUD ")) { S.cloudUrl = arg; saveSettings(); return "Cloud " + S.cloudUrl; }
   if (up.startsWith("OTAURL ")) { S.otaUrl = arg; saveSettings(); return "OTA URL " + S.otaUrl; }
   if (up == "OTA") { otaFromInternet(); return otaStatus; }
   if (up == "REBOOT") { ESP.restart(); return "rebooting"; }
@@ -1056,6 +1119,7 @@ void setup() {
   loraBegin();
   gsmBegin();
   webBegin();
+  cloudBegin();
   model.begin(28.0, PRESSURE_HPA);
   lastSunriseDay = dayNo();
   digitalWrite(PIN_BUZZER, HIGH); delay(80); digitalWrite(PIN_BUZZER, LOW);   // boot beep
@@ -1068,6 +1132,7 @@ void loop() {
   gsmRawLoop();
   loraLoop();
   wifiLoop();
+  cloudLoop();
   buttonLoop();
   unsigned long now = millis();
   static bool firstStep = true;
