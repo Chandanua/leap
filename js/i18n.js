@@ -39,7 +39,10 @@
   };
   const knHtml = {};
   document.querySelectorAll('[data-i18n]').forEach(el => { knHtml[el.dataset.i18n] = el.textContent; });
-  let lang = localStorage.getItem('usiru-lang') || 'kn';
+  // Always open in Kannada. A switch to English lasts only for this visit (tab). ?lang=en also works.
+  try { localStorage.removeItem('usiru-lang'); } catch (e) {}
+  const q = new URLSearchParams(location.search).get('lang');
+  let lang = (q === 'en' || q === 'kn') ? q : (sessionStorage.getItem('usiru-lang') || 'kn');
   const listeners = [];
   function t(key) { return lang === 'en' ? (EN[key] ?? key) : (KN[key] ?? knHtml[key] ?? EN[key] ?? key); }
   function apply() {
@@ -50,7 +53,7 @@
   }
   window.I18N = {
     t, get lang() { return lang; },
-    set(l) { lang = l; localStorage.setItem('usiru-lang', l); apply(); },
+    set(l) { lang = l; sessionStorage.setItem('usiru-lang', l); apply(); },
     onChange(f) { listeners.push(f); }
   };
   const b = document.getElementById('langBtn');
