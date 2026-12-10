@@ -21,6 +21,7 @@
   </a>
   <nav>
     <a href="index.html" class="on" data-i18n="navHome">ಮುಖಪುಟ</a>
+    <a href="#live" data-i18n="navLive">ನೇರ ಮಾಹಿತಿ</a>
     <a href="#sim" data-i18n="navSim">ಇಂದು ರಾತ್ರಿ</a>
     <a href="#how" data-i18n="navHow">ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ</a>
     <a href="farmer.html" data-i18n="navFarmer">ರೈತರ ಪುಟ</a>
@@ -39,7 +40,7 @@
         <li data-i18n="f2">ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದೆಯೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ (LoRa)</li>
         <li data-i18n="f3">ಕನ್ನಡ SMS ಮತ್ತು ಮನೆಯಲ್ಲಿ ಅಲಾರಂ</li>
       </ul>
-      <p class="cta"><a class="btn" href="#sim" data-i18n="heroCta">ಇಂದು ರಾತ್ರಿ ನೋಡಿ</a> <a class="link" href="farmer.html" data-i18n="heroCta2">ರೈತರ ಪುಟ</a></p>
+      <p class="cta"><a class="btn" href="#live" data-i18n="heroCta">ನೇರ ಮಾಹಿತಿ ನೋಡಿ</a> <a class="link" href="farmer.html" data-i18n="heroCta2">ರೈತರ ಪುಟ</a></p>
     </div>
     <svg class="pond" viewBox="0 0 320 240" role="img" aria-label="pond at night">
       <rect x="0" y="0" width="320" height="240" rx="18" fill="#1f4a52"/>
@@ -55,8 +56,34 @@
     </svg>
   </section>
 
+  <section id="live" class="live">
+    <div class="live-head">
+      <h2 data-i18n="liveTitle">ಕೊಳದ ನೇರ ಮಾಹಿತಿ</h2>
+      <span class="state"><span id="liveDot" class="dot off"></span><b id="liveState">…</b></span>
+    </div>
+    <p class="small mute" id="liveAge"></p>
+    <div class="live-grid">
+      <div id="liveBox" class="readings stale">
+        <div class="rd big"><span id="lkDo"></span><b id="lvDo">--</b></div>
+        <div class="rd"><span id="lkNow"></span><b id="lvNow" class="badge sm">--</b></div>
+        <div class="rd"><span id="lkTonight"></span><b id="lvTonight" class="badge sm">--</b></div>
+        <div class="rd"><span id="lkDanger"></span><b id="lvDanger">--</b></div>
+        <div class="rd"><span id="lkTop"></span><b id="lvTop">--</b></div>
+        <div class="rd"><span id="lkBottom"></span><b id="lvBottom">--</b></div>
+        <div class="rd"><span id="lkPh"></span><b id="lvPh">--</b></div>
+        <div class="rd"><span id="lkLight"></span><b id="lvLight">--</b></div>
+        <div class="rd"><span id="lkLevel"></span><b id="lvLevel">--</b></div>
+        <div class="rd"><span id="lkPump"></span><b id="lvPump">--</b></div>
+        <div class="rd"><span id="lkAlarm"></span><b id="lvAlarm">--</b></div>
+        <div class="rd"><span id="lkParts"></span><b id="lvParts" class="small">--</b></div>
+      </div>
+      <aside class="weather"><h3 id="wTitle">ಮೈಸೂರು ಹವಾಮಾನ (ನೇರ)</h3><div id="wBox"><p class="mute">…</p></div></aside>
+    </div>
+    <p class="small mute" data-i18n="liveNote">ಈ ಸಂಖ್ಯೆಗಳು ಕೊಳದ ಘಟಕದ ಸೆನ್ಸರ್‌ಗಳಿಂದಲೇ ನೇರವಾಗಿ ಬರುತ್ತವೆ. ಸಾಧನ ಇಂಟರ್ನೆಟ್‌ಗೆ ಜೋಡಣೆಯಾಗದಿದ್ದರೆ, ಇಲ್ಲಿ ಯಾವುದೇ ಕಲ್ಪಿತ ಸಂಖ್ಯೆ ತೋರಿಸುವುದಿಲ್ಲ.</p>
+  </section>
+
   <section id="sim" class="panel">
-    <h2 data-i18n="simTitle">ಇಂದು ರಾತ್ರಿ ಹೇಗಿರುತ್ತದೆ?</h2>
+    <h2 data-i18n="simTitle">ಇಂದು ರಾತ್ರಿ ಹೇಗಿರುತ್ತದೆ? (ಮಾದರಿ ಲೆಕ್ಕ)</h2>
     <p class="mute" data-i18n="simLead">ದಿನದ ಪರಿಸ್ಥಿತಿ ಆಯ್ಕೆ ಮಾಡಿ. ಕೊಳದ ಘಟಕದಲ್ಲಿರುವ ಅದೇ ಗಣಿತ ಮಾದರಿ 24 ಗಂಟೆಯ ಆಮ್ಲಜನಕವನ್ನು ಲೆಕ್ಕ ಹಾಕುತ್ತದೆ.</p>
     <div class="toggles" id="toggles">
       <span class="tg" data-k="cloudy" data-i18n="tCloudy">ಮೋಡ ಕವಿದ ದಿನ</span>
@@ -116,5 +143,6 @@
 <script src="js/model.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
+<script src="js/live.js"></script>
 </body>
 </html>
