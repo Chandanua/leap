@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="kn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ಉಸಿರು · USIRU – ಮೀನು ಕೆರೆ ಆಮ್ಲಜನಕ ಎಚ್ಚರಿಕೆ</title>
+<meta name="description" content="USIRU: low-cost early warning for oxygen crashes in fish ponds. Works offline with LoRa and SMS.">
+<meta name="theme-color" content="#071521">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html"><span class="logo">🐟</span><span>ಉಸಿರು <span class="mute small">USIRU</span></span></a>
+  <nav>
+    <a href="index.html" class="on" data-i18n="navHome">ಮುಖಪುಟ</a>
+    <a href="#sim" data-i18n="navSim">ಇಂದು ರಾತ್ರಿ</a>
+    <a href="#how" data-i18n="navHow">ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ</a>
+    <a href="farmer.html" data-i18n="navFarmer">ರೈತರ ಪುಟ</a>
+  </nav>
+  <button class="lang" id="langBtn">English</button>
+</header>
+
+<main>
+  <section class="hero">
+    <span class="pill" data-i18n="pill">LEAP ಹ್ಯಾಕಥಾನ್ 2026 · ಕೃಷಿ ತಂತ್ರಜ್ಞಾನ</span>
+    <h1 data-i18n="heroTitle">ರಾತ್ರಿ ಕೆರೆಯಲ್ಲಿ ಉಸಿರು ಕಡಿಮೆಯಾಗುವ ಮೊದಲೇ ರೈತರಿಗೆ ಎಚ್ಚರಿಕೆ</h1>
+    <p class="lead" data-i18n="heroLead">ಮೀನು ಕೆರೆಗಳಲ್ಲಿ ಮಧ್ಯರಾತ್ರಿಯಿಂದ ಬೆಳಗಿನ ಜಾವದವರೆಗೆ ಆಮ್ಲಜನಕ ಕುಸಿದು ಮೀನುಗಳು ಸಾಯುತ್ತವೆ. ಉಸಿರು pH, ನೀರಿನ ತಾಪಮಾನ ಮತ್ತು ಬೆಳಕಿನಿಂದ ಆಮ್ಲಜನಕವನ್ನು ಅಂದಾಜು ಮಾಡಿ, ಇಂದು ರಾತ್ರಿಯ ಅಪಾಯವನ್ನು ಮುಂಚಿತವಾಗಿ ಹೇಳುತ್ತದೆ.</p>
+    <div class="grid g4" style="margin-top:18px">
+      <div class="card stat"><div class="k" data-i18n="s1k">ದುಬಾರಿ DO ಸೆನ್ಸರ್</div><div class="v" data-i18n="s1v">ಬೇಕಿಲ್ಲ</div></div>
+      <div class="card stat"><div class="k" data-i18n="s2k">ಇಂಟರ್ನೆಟ್</div><div class="v" data-i18n="s2v">ಬೇಕಿಲ್ಲ (LoRa)</div></div>
+      <div class="card stat"><div class="k" data-i18n="s3k">ಎಚ್ಚರಿಕೆ</div><div class="v" data-i18n="s3v">SMS + ಮನೆ ಅಲಾರಂ</div></div>
+      <div class="card stat"><div class="k" data-i18n="s4k">ಭಾಷೆ</div><div class="v">ಕನ್ನಡ / English</div></div>
+    </div>
+  </section>
+
+  <section id="sim" class="card">
+    <h2 data-i18n="simTitle">ಇಂದು ರಾತ್ರಿ ಹೇಗಿರುತ್ತದೆ? (ಸಿಮ್ಯುಲೇಟರ್)</h2>
+    <p class="mute" data-i18n="simLead">ದಿನದ ಪರಿಸ್ಥಿತಿ ಆಯ್ಕೆ ಮಾಡಿ. ಕೆರೆ ಘಟಕದಲ್ಲಿರುವ ಅದೇ ಗಣಿತ ಮಾದರಿ 24 ಗಂಟೆಯ ಆಮ್ಲಜನಕವನ್ನು ಲೆಕ್ಕ ಹಾಕುತ್ತದೆ.</p>
+    <div class="toggles" id="toggles">
+      <span class="tg" data-k="cloudy" data-i18n="tCloudy">☁️ ಮೋಡ ಕವಿದ ದಿನ</span>
+      <span class="tg" data-k="hot" data-i18n="tHot">🌡️ ಬಿಸಿ ದಿನ</span>
+      <span class="tg" data-k="algaeCrash" data-i18n="tAlgae">🦠 ಪಾಚಿ ಸಾವು</span>
+      <span class="tg" data-k="lowWater" data-i18n="tLow">💧 ನೀರು ಕಡಿಮೆ</span>
+      <span class="tg" data-k="pump" data-i18n="tPump">⚙️ ಹಗಲು ಪಂಪ್ ಚಾಲೂ</span>
+    </div>
+    <canvas id="chart" width="1000" height="300" aria-label="Oxygen chart"></canvas>
+    <p class="small mute" data-i18n="chartNote">ನೀಲಿ ಗೆರೆ = ಆಮ್ಲಜನಕ (mg/L). ಕೆಂಪು ಗೆರೆ = 3 mg/L ಅಪಾಯದ ಮಟ್ಟ. ಹಳದಿ ಪಟ್ಟಿ = ವಿದ್ಯುತ್ ಸಮಯ (9–16).</p>
+    <div class="verdict">
+      <div class="badge" id="badge">--</div>
+      <div class="grid g3" style="flex:1">
+        <div class="stat"><div class="k" data-i18n="kLow">ಬೆಳಗಿನ ಜಾವದ ಆಮ್ಲಜನಕ</div><div class="v" id="vLow">--</div></div>
+        <div class="stat"><div class="k" data-i18n="kDanger">ಅಪಾಯದ ಸಮಯ</div><div class="v" id="vDanger">--</div></div>
+        <div class="stat"><div class="k" data-i18n="kPeak">ಹಗಲಿನ ಗರಿಷ್ಠ</div><div class="v" id="vPeak">--</div></div>
+      </div>
+    </div>
+    <div class="advice" id="advice"></div>
+  </section>
+
+  <section id="how">
+    <h2 data-i18n="howTitle">ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ</h2>
+    <div class="grid g4">
+      <div class="card step"><div class="n">1</div><h3 data-i18n="h1">ಅಳೆಯುತ್ತದೆ</h3><p class="mute" data-i18n="h1p">pH, ಮೇಲ್ಮೈ ಮತ್ತು ತಳದ ತಾಪಮಾನ, ಬೆಳಕು, ನೀರಿನ ಮಟ್ಟ ಮತ್ತು ಪಂಪ್ ನೀರಿನ ಹರಿವು.</p></div>
+      <div class="card step"><div class="n">2</div><h3 data-i18n="h2">ಅಂದಾಜಿಸುತ್ತದೆ</h3><p class="mute" data-i18n="h2p">ಪಾಚಿ ಇಂಗಾಲ ತಿಂದಷ್ಟೂ ಆಮ್ಲಜನಕ ಬಿಡುತ್ತದೆ. pH ಬದಲಾವಣೆಯಿಂದ ಆಮ್ಲಜನಕ ಲೆಕ್ಕ.</p></div>
+      <div class="card step"><div class="n">3</div><h3 data-i18n="h3">ಮುನ್ಸೂಚನೆ</h3><p class="mute" data-i18n="h3p">ಸಂಜೆ 4:15ಕ್ಕೆ ಇಂದು ರಾತ್ರಿಯ ಅಪಾಯ ಮತ್ತು ಅಪಾಯದ ಸಮಯ ಹೇಳುತ್ತದೆ.</p></div>
+      <div class="card step"><div class="n">4</div><h3 data-i18n="h4">ಎಚ್ಚರಿಸುತ್ತದೆ</h3><p class="mute" data-i18n="h4p">ವಿದ್ಯುತ್ ಇರುವಾಗಲೇ ಪಂಪ್ ಚಾಲೂ, ರೈತರಿಗೆ ಕನ್ನಡ SMS, ಮನೆಯಲ್ಲಿ ಬಜರ್ ಮತ್ತು ದೀಪ.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-i18n="unitsTitle">ಎರಡು ಘಟಕಗಳು</h2>
+    <div class="grid g2">
+      <div class="card"><h3 data-i18n="u1">ಕೆರೆ ಘಟಕ (ESP1)</h3><p class="mute" data-i18n="u1p">ESP32, 2 ತಾಪಮಾನ ಪ್ರೋಬ್, pH, ಬೆಳಕು, ನೀರಿನ ಮಟ್ಟ, ಹರಿವು ಸೆನ್ಸರ್, ಪಂಪ್, LCD, 4G SMS, LoRa. ತನ್ನದೇ Wi‑Fi ಹಾಟ್‌ಸ್ಪಾಟ್ ಪುಟ ಮತ್ತು OTA ಅಪ್‌ಡೇಟ್.</p>
+        <p class="small">Wi‑Fi: <b>USIRU-POND</b> · <span data-i18n="pass">ಪಾಸ್‌ವರ್ಡ್</span> <b>usiru1234</b> · <a href="http://192.168.4.1" target="_blank" rel="noopener">http://192.168.4.1</a></p></div>
+      <div class="card"><h3 data-i18n="u2">ಮನೆ ಘಟಕ (ESP2)</h3><p class="mute" data-i18n="u2p">ESP32, LoRa, ಹಸಿರು/ಹಳದಿ/ಕೆಂಪು ದೀಪ, ಬಜರ್ ಮತ್ತು "ನಾನು ಎದ್ದಿದ್ದೇನೆ" ಬಟನ್. ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದೆ 2–5 ಕಿ.ಮೀ. ದೂರದಿಂದ ಎಚ್ಚರಿಕೆ.</p>
+        <p class="small">Wi‑Fi: <b>USIRU-HOUSE</b> · <span data-i18n="pass">ಪಾಸ್‌ವರ್ಡ್</span> <b>usiru1234</b> · <a href="http://192.168.4.1" target="_blank" rel="noopener">http://192.168.4.1</a></p></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="devTitle">ಸಾಧನಕ್ಕೆ ಸಂಪರ್ಕಿಸಿ</h2>
+    <p class="mute" data-i18n="devLead">ಫೋನನ್ನು USIRU-POND ಅಥವಾ USIRU-HOUSE Wi‑Fi ಗೆ ಜೋಡಿಸಿ, ನಂತರ ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ. ಸಾಧನದ ಪುಟ ನೇರ ಮಾಹಿತಿ ತೋರಿಸುತ್ತದೆ.</p>
+    <div class="row" style="max-width:520px">
+      <input id="devIp" value="192.168.4.1" aria-label="device IP">
+      <button class="btn" id="devGo" data-i18n="devGo">ಸಾಧನದ ಪುಟ ತೆರೆಯಿರಿ</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span data-i18n="foot">ತಂಡ git push and pray · ಚಂದನ್, ಮೋನಿಕಾ, ಸೃಜನ್ · LEAP ಹ್ಯಾಕಥಾನ್, ಮೈಸೂರು</span>
+</footer>
+
+<script src="js/model.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

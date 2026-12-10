@@ -1,0 +1,12 @@
+# Render Blueprint - static site (no build step)
+services:
+  - type: web
+    name: git-push-and-pray
+    runtime: static
+    branch: software
+    buildCommand: ""
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=300
