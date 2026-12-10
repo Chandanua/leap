@@ -8,8 +8,8 @@
     s1k: 'Costly DO sensor', s1v: 'Not needed', s2k: 'Internet', s2v: 'Not needed (LoRa)', s3k: 'Alerts', s3v: 'SMS + house alarm', s4k: 'Language',
     simTitle: 'How will tonight be? (simulator)',
     simLead: 'Pick today\'s conditions. The same math model that runs inside the pond unit calculates 24 hours of oxygen.',
-    tCloudy: '☁️ Cloudy day', tHot: '🌡️ Hot day', tAlgae: '🦠 Algae crash', tLow: '💧 Low water', tPump: '⚙️ Pump on in daytime',
-    chartNote: 'Blue line = oxygen (mg/L). Red line = 3 mg/L danger level. Yellow band = power window (9–16).',
+    tCloudy: 'Cloudy day', tHot: 'Hot day', tAlgae: 'Algae crash', tLow: 'Low water', tPump: 'Pump on in daytime',
+    chartNote: 'Thick line = oxygen (mg/L). Red dotted line = 3 mg/L danger level. Grey band = power hours (9–16).',
     kLow: 'Oxygen at dawn', kDanger: 'Danger time', kPeak: 'Daytime peak',
     howTitle: 'How it works',
     h1: 'Measures', h1p: 'pH, surface and bottom temperature, light, water level and pump water flow.',
@@ -34,7 +34,7 @@
     lv0: 'ಸುರಕ್ಷಿತ', lv1: 'ಎಚ್ಚರ', lv2: 'ಅಪಾಯ', none: 'ಇಲ್ಲ',
     adv0: 'ಸಾಮಾನ್ಯ ರಾತ್ರಿ. ಎಂದಿನಂತೆ ಆಹಾರ ಕೊಡಿ. ಯಾವುದೇ ಕ್ರಮ ಬೇಡ.',
     adv1: 'ಇಂದು ರಾತ್ರಿ ಎಚ್ಚರ: ಅರ್ಧ ಆಹಾರ ಮಾತ್ರ ಕೊಡಿ, ಏರೇಟರ್ ಸಿದ್ಧವಾಗಿಡಿ.',
-    adv2: 'ಇಂದು ರಾತ್ರಿ ಅಪಾಯ! ಆಹಾರ ಬೇಡ. ವಿದ್ಯುತ್ ಹೋಗುವ ಮೊದಲೇ ಪಂಪ್ ಓಡಿಸಿ, ಡೀಸೆಲ್ ಪಂಪ್ ಸಿದ್ಧವಾಗಿಡಿ. ಅಪಾಯದ ಸಮಯಕ್ಕೂ ಮೊದಲು ಅಲಾರಂ ಹೊಡೆಯುತ್ತದೆ.',
+    adv2: 'ಇಂದು ರಾತ್ರಿ ಅಪಾಯ! ಆಹಾರ ಬೇಡ. ವಿದ್ಯುತ್ ಹೋಗುವ ಮೊದಲೇ ಪಂಪ್ ಚಾಲೂ ಮಾಡಿ, ಡೀಸೆಲ್ ಪಂಪ್ ಸಿದ್ಧವಾಗಿಡಿ. ಅಪಾಯದ ಸಮಯಕ್ಕೂ ಮೊದಲು ಅಲಾರಂ ಮೊಳಗುತ್ತದೆ.',
     why: 'ಕಾರಣಗಳು', cloudy: 'ಮೋಡ ಕವಿದ ದಿನ', hot: 'ಬಿಸಿ ನೀರು', algae: 'ಪಾಚಿ ಸಾವು', lowWater: 'ನೀರು ಕಡಿಮೆ'
   };
   const knHtml = {};
@@ -43,7 +43,7 @@
   const listeners = [];
   function t(key) { return lang === 'en' ? (EN[key] ?? key) : (KN[key] ?? knHtml[key] ?? EN[key] ?? key); }
   function apply() {
-    document.documentElement.lang = lang;
+    document.documentElement.lang = lang; document.documentElement.setAttribute('translate', 'no'); document.documentElement.classList.add('notranslate');
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = lang === 'en' ? (EN[el.dataset.i18n] ?? el.textContent) : knHtml[el.dataset.i18n]; });
     const b = document.getElementById('langBtn'); if (b) b.textContent = lang === 'en' ? 'ಕನ್ನಡ' : 'English';
     listeners.forEach(f => f(lang));

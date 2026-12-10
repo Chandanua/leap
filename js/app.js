@@ -23,26 +23,26 @@
     const y = v => T + (1 - Math.min(v, maxY) / maxY) * (H - T - B);
     g.clearRect(0, 0, W, H);
     // night shading
-    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x(r.sunset), T, x(r.sunrise + 1440) - x(r.sunset), H - T - B);
+    g.fillStyle = 'rgba(0,0,0,.035)'; g.fillRect(x(r.sunset), T, x(r.sunrise + 1440) - x(r.sunset), H - T - B);
     // power window
-    g.fillStyle = 'rgba(255,194,61,.10)'; g.fillRect(x(r.winStart), T, x(r.winEnd) - x(r.winStart), H - T - B);
+    g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(x(r.winStart), T, x(r.winEnd) - x(r.winStart), H - T - B);
     // grid
-    g.strokeStyle = 'rgba(147,175,196,.18)'; g.fillStyle = '#93afc4'; g.font = '12px Noto Sans, sans-serif'; g.lineWidth = 1;
+    g.strokeStyle = '#eceef0'; g.fillStyle = '#5f6b76'; g.font = '12px Noto Sans, sans-serif'; g.lineWidth = 1;
     for (let v = 0; v <= maxY; v += 2) { g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke(); g.fillText(v, 8, y(v) + 4); }
     for (let h = 6; h <= 30; h += 3) { const xx = x(h * 60); g.fillText(hhmm(h * 60), xx - 16, H - 8); }
     // danger + caution lines
     g.setLineDash([6, 5]);
-    g.strokeStyle = '#ff5d5d'; g.beginPath(); g.moveTo(L, y(3)); g.lineTo(W - R, y(3)); g.stroke();
-    g.strokeStyle = 'rgba(255,194,61,.7)'; g.beginPath(); g.moveTo(L, y(4)); g.lineTo(W - R, y(4)); g.stroke();
+    g.strokeStyle = '#c62828'; g.beginPath(); g.moveTo(L, y(3)); g.lineTo(W - R, y(3)); g.stroke();
+    g.strokeStyle = 'rgba(154,103,0,.45)'; g.beginPath(); g.moveTo(L, y(4)); g.lineTo(W - R, y(4)); g.stroke();
     g.setLineDash([]);
     // saturation
-    g.strokeStyle = 'rgba(147,175,196,.5)'; g.beginPath();
+    g.strokeStyle = '#c3c9ce'; g.beginPath();
     r.pts.forEach((p, i) => i ? g.lineTo(x(p.tot), y(p.sat)) : g.moveTo(x(p.tot), y(p.sat))); g.stroke();
     // DO
-    g.strokeStyle = '#2fb7c8'; g.lineWidth = 3; g.beginPath();
+    g.strokeStyle = '#0f6e63'; g.lineWidth = 3; g.beginPath();
     r.pts.forEach((p, i) => i ? g.lineTo(x(p.tot), y(p.DO)) : g.moveTo(x(p.tot), y(p.DO))); g.stroke();
     // danger marker
-    if (r.danger) { g.fillStyle = '#ff5d5d'; g.beginPath(); g.arc(x(r.danger.tot), y(r.danger.DO), 6, 0, 7); g.fill(); }
+    if (r.danger) { g.fillStyle = '#c62828'; g.beginPath(); g.arc(x(r.danger.tot), y(r.danger.DO), 6, 0, 7); g.fill(); }
   }
 
   function render() {
