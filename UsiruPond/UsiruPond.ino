@@ -9,7 +9,9 @@
  *
  *  WIRING (GPIO numbers)
  *  ---------------------------------------------------------------------------------
- *  DS18B20 x2 (data, both)  -> GPIO 4   (4.7k pull-up to 3.3V)  idx0 = TOP, idx1 = BOTTOM (SWAP cmd)
+ *  DS18B20 (1 probe)        -> GPIO 4   (4.7k pull-up to 3.3V)  probe at the BOTTOM = water temperature
+ *                             (a 2nd probe on the same wire is auto-detected: idx0 TOP, idx1 BOTTOM,
+ *                              and only then the turnover / layer checks switch on; SWAP cmd)
  *  pH module OUT            -> 10k -> GPIO 34, 20k GPIO 34 -> GND  (module mV = pin mV x 1.5)
  *  LDR                      -> leg1 GND, leg2 GPIO 35, 10k GPIO 35 -> 3.3V   light% = 100 - mV/33
  *  Water level strip        -> S GPIO 39, + GPIO 33 (HIGH only 20 ms while reading), - GND
@@ -21,6 +23,13 @@
  *  Pond buzzer +            -> GPIO 2
  *  Test / silence button    -> on-board BOOT button GPIO 0 (INPUT_PULLUP)
  *  Unused                   -> GPIO 12, 13, 14, 15, 25, 26, 36
+ *
+ *  PHONES
+ *  ---------------------------------------------------------------------------------
+ *  SIM in the A7670C       : SIM_NUMBER  (farmer / officer send SMS commands TO this number)
+ *  Owner (called + SMSed on every alarm / failure): DEF_OWNER
+ *  Real numbers live in usiru_secrets.h next to this file (git-ignored, never pushed).
+ *  Change later without re-flashing: SMS or Serial "OWNER +91XXXXXXXXXX"
  *
  *  NETWORK (prototype - passwords are in the open on purpose, this is a 1-day demo)
  *  ---------------------------------------------------------------------------------
@@ -54,10 +63,199 @@
 #include <DallasTemperature.h>
 #include <LiquidCrystal_I2C.h>
 #include <LoRa.h>
-#include "usiru_model.h"
+// ===== usiru_model.h (inlined so this is one file) =====
+/*
+ * usiru_model.h  -  USIRU "carbon mirror" oxygen model (pure C++, no Arduino includes)
+ * ------------------------------------------------------------------------------------
+ * We have NO dissolved-oxygen (DO) sensor. Algae make O2 and eat CO2 in the same ratio
+ * (1 mol CO2 fixed  ->  1 mol O2 released). pH + temperature + alkalinity tell us how
+ * much inorganic carbon (DIC) is in the water. So every time DIC goes down (algae ate
+ * carbon) oxygen went up, and when DIC goes up (fish + bacteria + algae breathing at
+ * night) oxygen went down. The change in DIC is the "mirror" of the change in O2.
+ *
+ * Units used inside this file
+ *   temperature  t  : deg C        (T = Kelvin only inside the DO-saturation formula)
+ *   pressure     P  : hPa
+ *   alkalinity Alk  : mg/L as CaCO3
+ *   DIC             : mol/L from the carbonate formula, converted to mmol/L for O2 math
+ *   CO2, DO         : mg/L
+ *   KLa             : 1/hour
+ *   dt              : hours
+ *
+ * dDO_bio (mg/L) = -(DIC_now - DIC_prev - dDIC_air) [mmol/L] * 32 [mg/mmol] * kcal
+ * (the prompt writes DIC*32; DIC is kept in mmol/L here so the result is mg/L)
+ *
+ * Everything is plain double math so the same file can be unit-tested on a PC:
+ *   g++ -x c++ -std=c++11 test.cpp   (see tools/ in the software branch history)
+ */
+#include <math.h>
+
+#define USIRU_PH_MIN   4.0
+#define USIRU_PH_MAX  11.5
+#define USIRU_KLA_BASE 0.04   // 1/h  still water, wind only
+#define USIRU_KLA_PUMP 0.20   // 1/h  extra while the pump (aerator) runs
+#define USIRU_CO2_AIR  0.6    // mg/L CO2 in equilibrium with air
+
+// ---------- DO saturation (APHA / Benson-Krause) ----------
+static inline double usiruDoSat(double tC, double hPa) {
+  double T = tC + 273.15;
+  double lnC = -139.34411 + 1.575701e5 / T - 6.642308e7 / (T * T)
+             + 1.243800e10 / (T * T * T) - 8.621949e11 / (T * T * T * T);
+  return exp(lnC) * (hPa / 1013.25);
+}
+
+// ---------- Carbonate system ----------
+struct UsiruCarb {
+  double DIC;   // mol/L
+  double CO2;   // mg/L (free CO2)
+  bool ok;
+};
+
+static inline UsiruCarb usiruCarb(double pH, double tC, double alkMgL) {
+  UsiruCarb r; r.DIC = 0; r.CO2 = 0; r.ok = false;
+  if (!(pH >= USIRU_PH_MIN && pH <= USIRU_PH_MAX)) return r;
+  double pK1 = 6.58 - 0.0092 * tC;
+  double pK2 = 10.63 - 0.0120 * tC;
+  double pKw = 14.94 - 0.0376 * tC;
+  double K1 = pow(10.0, -pK1), K2 = pow(10.0, -pK2), Kw = pow(10.0, -pKw);
+  double H = pow(10.0, -pH);
+  double den = H * H + K1 * H + K1 * K2;
+  double a0 = H * H / den;
+  double a1 = K1 * H / den;
+  double a2 = K1 * K2 / den;
+  double alkEq = alkMgL / 50000.0;               // mg/L CaCO3 -> eq/L
+  double dic = (alkEq - Kw / H + H) / (a1 + 2.0 * a2);
+  if (!(dic > 0) || isnan(dic) || isinf(dic)) return r;
+  r.DIC = dic;
+  r.CO2 = dic * a0 * 44000.0;
+  r.ok = true;
+  return r;
+}
+
+static inline double usiruClamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// fallback when pH is invalid: net O2 production rate in mg/L/h
+static inline double usiruFallbackRate(double lightPct, double tC) {
+  return (lightPct / 100.0) * 2.0 - 0.5 * pow(2.0, (tC - 28.0) / 10.0);
+}
+
+// ---------- The model state ----------
+struct UsiruModel {
+  double DO = -1;            // mg/L, -1 = not started
+  double dicPrevMmol = -1;   // mmol/L, -1 = none
+  double kcal = 1.0;         // calibration factor from handheld DO readings
+  double bioRate = 0;        // last biological O2 rate, mg/L/h (+ = making O2)
+  double dayRate = 0;        // smoothed daytime bio rate (for the evening trend)
+  double nightRate = 0;      // smoothed night consumption, mg/L/h (positive number)
+  int    nightSamples = 0;
+  double nightTsum = 0;      // to get the average night temperature
+  double lastNightRate = 0.45; // stored at sunrise (default guess for the first night)
+  double lastNightT = 28.0;
+  bool   usedFallback = false;
+  // DO-meter calibration book-keeping
+  double lastMeter = -1;     // last handheld reading
+  double modelAtMeter = -1;  // what the model said right after that reading
+
+  void begin(double tC, double hPa) { DO = 0.9 * usiruDoSat(tC, hPa); dicPrevMmol = -1; }
+
+  // One step. Returns the new DO.
+  double step(double pH, double tC, double lightPct, bool pumpOn, double dtH,
+              double hPa, double alkMgL, bool isNight) {
+    double sat = usiruDoSat(tC, hPa);
+    if (DO < 0) DO = 0.9 * sat;
+    double kla = USIRU_KLA_BASE + (pumpOn ? USIRU_KLA_PUMP : 0.0);
+    double dBio = 0;
+    UsiruCarb c = usiruCarb(pH, tC, alkMgL);
+    if (c.ok) {
+      usedFallback = false;
+      double dicMmol = c.DIC * 1000.0;
+      if (dicPrevMmol < 0) dicPrevMmol = dicMmol;
+      double dDicAir = 0.9 * kla * (USIRU_CO2_AIR - c.CO2) / 44.0 * dtH;  // mmol/L
+      dBio = -(dicMmol - dicPrevMmol - dDicAir) * 32.0 * kcal;
+      dicPrevMmol = dicMmol;
+      // limit crazy jumps from a noisy pH probe (max 4 mg/L/h)
+      dBio = usiruClamp(dBio, -4.0 * dtH, 4.0 * dtH);
+    } else {
+      usedFallback = true;
+      dicPrevMmol = -1;
+      dBio = usiruFallbackRate(lightPct, tC) * dtH * kcal;
+    }
+    double dAir = kla * (sat - DO) * dtH;
+    DO = usiruClamp(DO + dBio + dAir, 0.0, 2.5 * sat);
+    bioRate = (dtH > 0) ? dBio / dtH : 0;
+    if (isNight) {
+      double cons = -bioRate; if (cons < 0) cons = 0;
+      nightRate = (nightSamples == 0) ? cons : 0.85 * nightRate + 0.15 * cons;
+      nightSamples++; nightTsum += tC;
+    } else {
+      dayRate = 0.8 * dayRate + 0.2 * bioRate;
+    }
+    return DO;
+  }
+
+  // Call at sunrise: remember last night's consumption.
+  void sunrise() {
+    if (nightSamples >= 6 && nightRate > 0.05) {
+      lastNightRate = nightRate;
+      lastNightT = nightTsum / nightSamples;
+    }
+    nightRate = 0; nightSamples = 0; nightTsum = 0;
+  }
+
+  // Expected tonight consumption at temperature tC (Q10 = 2).
+  double expectedNightRate(double tC) const {
+    return lastNightRate * pow(2.0, (tC - lastNightT) / 10.0);
+  }
+
+  // Handheld meter reading: fix the model.
+  void meterReading(double meas) {
+    if (lastMeter >= 0 && modelAtMeter >= 0) {
+      double predicted = DO - modelAtMeter;   // change the model predicted
+      double measured  = meas - lastMeter;    // change that really happened
+      if (fabs(predicted) > 0.2) {
+        double ratio = usiruClamp(measured / predicted, 0.3, 3.0);
+        kcal = usiruClamp(kcal * ratio, 0.2, 5.0);
+      }
+    }
+    DO = meas; lastMeter = meas; modelAtMeter = meas;
+  }
+};
+
+// ---------- Projection helper ----------
+// Simulates forward in 5-minute steps from nowMin (minute of day 0..1439).
+//  - until sunsetMin the DO changes by dayTrend (mg/L/h) + air exchange
+//  - from sunset to the next sunrise it drops by nightRate + air exchange
+// Returns the DO at sunrise (lowest point). dangerOut = minutes from now when DO first
+// falls below dangerLevel (-1 if never).
+static inline double usiruProject(double doNow, double nowMin, double sunsetMin, double sunriseMin,
+                                  double dayTrend, double nightRate, double tC, double hPa,
+                                  double dangerLevel, double *dangerOut) {
+  const double dt = 5.0;             // minutes
+  double sat = usiruDoSat(tC, hPa);
+  double d = doNow;
+  double t = nowMin;
+  // end time = next sunrise after now (if it is already night before sunrise, end at today's sunrise)
+  double end = (nowMin < sunriseMin) ? sunriseMin : sunriseMin + 1440.0;
+  double sunsetAbs = sunsetMin;
+  if (nowMin < sunriseMin) sunsetAbs = nowMin;      // already night
+  else if (nowMin > sunsetMin) sunsetAbs = nowMin;  // already night (evening)
+  *dangerOut = -1;
+  if (d < dangerLevel) *dangerOut = 0;
+  while (t < end) {
+    double rate = (t < sunsetAbs) ? dayTrend : -nightRate;
+    d += (rate + USIRU_KLA_BASE * (sat - d)) * dt / 60.0;
+    if (d < 0) d = 0;
+    t += dt;
+    if (*dangerOut < 0 && d < dangerLevel) *dangerOut = t - nowMin;
+  }
+  return d;
+}
+
+// ===== end usiru_model.h =====
 
 // ------------------------------------------------------------------ version + secrets
 #define FW_VERSION   "USIRU-POND 1.1.0"
+#define CFG_VER      2                       // bump -> old saved settings are wiped at boot
 #define AP_SSID      "USIRU-POND"
 #define AP_PASS      "usiru1234"
 #define WIFI_SSID    "git-push-and-pray"     // phone hotspot / router with internet (optional)
@@ -70,7 +268,21 @@
 // Live dashboard: every reading is posted here when the board has internet WiFi.
 // The website https://git-push-and-pray.onrender.com reads the newest one. CLOUD OFF stops it.
 #define CLOUD_URL    "https://ntfy.sh/usiru-gpp-pond-2026"
-#define DEF_OWNER    "+919999999999"         // change with OWNER +91...
+// Phone numbers stay OUT of git: put them in UsiruPond/usiru_secrets.h (git-ignored), e.g.
+//   #define SIM_NUMBER "+91XXXXXXXXXX"   // the SIM inside the A7670C (info only)
+//   #define DEF_OWNER  "+91XXXXXXXXXX"   // called + SMSed on every alarm
+// Without that file the placeholders below are used -> send OWNER +91... once.
+#ifndef SIM_NUMBER
+#define SIM_NUMBER   "(not set)"
+#endif
+#ifndef DEF_OWNER
+#define DEF_OWNER    "+919999999999"         // placeholder - change with OWNER +91...
+#endif
+#define DEF_CALLS    true                    // ring the owner on every alarm (CALLS OFF = SMS only)
+// POWER SENSE (default ON): the pump stands in for the farm aerator. It sits on the
+// "3-phase" supply (demo: the breadboard PSU + its switch) and is left switched on.
+// Water flows only when 3-phase power is there, so the FLOW SENSOR is our 3-phase
+// detector: flow = power ON, no flow = power OFF. No wire ever touches the mains.
 #define DEF_HELPER   ""
 #define DEF_OFFICER  ""
 
@@ -98,6 +310,13 @@
 
 enum Risk { GREEN = 0, YELLOW = 1, RED = 2 };
 const char *RISK_TXT[] = {"GREEN", "YELLOW", "RED"};
+// GSM job types live up here: the Arduino IDE writes function prototypes above the
+// first function, so any type used in a function signature must be declared before it
+enum JobType { J_CMD, J_SMSHEAD, J_SMSBODY, J_DIAL, J_RAW };
+struct Job { JobType type; String data; unsigned long timeout; };
+bool qPush(JobType t, const String &d, unsigned long to = 5000);   // defaults live here only
+void gsmCmd(const String &c, unsigned long to = 5000);
+bool aerating(); bool powerNow();                                  // power sense (defined near the pump code)
 
 // ------------------------------------------------------------------ objects
 OneWire oneWire(PIN_ONEWIRE);
@@ -112,22 +331,28 @@ UsiruModel model;
 struct Settings {
   String owner, helper, officer;
   float alk;
-  float calMv1, calPh1, calMv2, calPh2;
+  float calMv1, calPh1, calMv2, calPh2; int calNext;   // calNext: which point the next CAL overwrites
   int winStart, winEnd;          // minute of day
   int sunrise, sunset;
   float margin;
-  bool kn, demo, calls, swap;
+  bool kn, demo, calls, swap, flowCheck, powerSense;
   String wifiSsid, wifiPass, otaUrl, cloudUrl;
 } S;
 
+void saveSettings();
 void loadSettings() {
-  prefs.begin("usiru", true);
+  prefs.begin("usiru", false);
+  if (prefs.getInt("cfgv", 0) != CFG_VER) {      // settings from an older firmware -> start clean
+    prefs.clear(); prefs.putInt("cfgv", CFG_VER);
+    Serial.println("Settings: new firmware, defaults loaded");
+  }
   S.owner   = prefs.getString("owner", DEF_OWNER);
   S.helper  = prefs.getString("helper", DEF_HELPER);
   S.officer = prefs.getString("officer", DEF_OFFICER);
   S.alk     = prefs.getFloat("alk", 120);
   S.calMv1  = prefs.getFloat("cmv1", 2540); S.calPh1 = prefs.getFloat("cph1", 6.86);
   S.calMv2  = prefs.getFloat("cmv2", 3050); S.calPh2 = prefs.getFloat("cph2", 4.00);
+  S.calNext = prefs.getInt("cnext", 0);
   S.winStart = prefs.getInt("wst", 9 * 60);
   S.winEnd   = prefs.getInt("wen", 16 * 60);
   S.sunrise  = prefs.getInt("sr", 6 * 60 + 20);
@@ -135,7 +360,9 @@ void loadSettings() {
   S.margin   = prefs.getFloat("mrg", 0.5);
   S.kn    = prefs.getBool("kn", true);
   S.demo  = prefs.getBool("demo", false);
-  S.calls = prefs.getBool("calls", false);
+  S.calls = prefs.getBool("calls", DEF_CALLS);
+  S.flowCheck = prefs.getBool("flowck", true);
+  S.powerSense = prefs.getBool("psense", true);
   S.swap  = prefs.getBool("swap", false);
   S.wifiSsid = prefs.getString("wssid", WIFI_SSID);
   S.wifiPass = prefs.getString("wpass", WIFI_PASS);
@@ -149,11 +376,11 @@ void saveSettings() {
   prefs.putString("owner", S.owner); prefs.putString("helper", S.helper); prefs.putString("officer", S.officer);
   prefs.putFloat("alk", S.alk);
   prefs.putFloat("cmv1", S.calMv1); prefs.putFloat("cph1", S.calPh1);
-  prefs.putFloat("cmv2", S.calMv2); prefs.putFloat("cph2", S.calPh2);
+  prefs.putFloat("cmv2", S.calMv2); prefs.putFloat("cph2", S.calPh2); prefs.putInt("cnext", S.calNext);
   prefs.putInt("wst", S.winStart); prefs.putInt("wen", S.winEnd);
   prefs.putInt("sr", S.sunrise); prefs.putInt("ss", S.sunset);
   prefs.putFloat("mrg", S.margin);
-  prefs.putBool("kn", S.kn); prefs.putBool("demo", S.demo); prefs.putBool("calls", S.calls); prefs.putBool("swap", S.swap);
+  prefs.putBool("kn", S.kn); prefs.putBool("demo", S.demo); prefs.putBool("calls", S.calls); prefs.putBool("swap", S.swap); prefs.putBool("flowck", S.flowCheck); prefs.putBool("psense", S.powerSense);
   prefs.putString("wssid", S.wifiSsid); prefs.putString("wpass", S.wifiPass); prefs.putString("ota", S.otaUrl); prefs.putString("cloud", S.cloudUrl);
   prefs.end();
 }
@@ -203,6 +430,7 @@ struct Sensors {
 
 DeviceAddress dsAddr[2];
 bool dsConvRunning = false;
+float phMvSmooth = NAN; unsigned long phWatchUntil = 0, phWatchAt = 0; float phWatchPrev = NAN;
 unsigned long dsReqAt = 0, lastSensorAt = 0, lvlPowerAt = 0, flowCalcAt = 0;
 bool lvlPowered = false;
 volatile uint32_t flowPulses = 0;
@@ -215,14 +443,32 @@ float phFromMv(float mv) {
   return S.calPh1 + (mv - S.calMv1) * (S.calPh2 - S.calPh1) / (S.calMv2 - S.calMv1);
 }
 
-void sensorsBegin() {
+// (re)scan the 1-Wire bus. Built-in pull-up on GPIO 4 is ON as a backup for a missing 4.7k
+// (OneWire on ESP32 only toggles the output-enable, so the pull-up stays on between bit slots).
+String dsScan(bool quiet) {
+  pinMode(PIN_ONEWIRE, INPUT_PULLUP);
+  delay(2);
+  bool lineHigh = digitalRead(PIN_ONEWIRE);
+  bool presence = oneWire.reset();
   dallas.begin();
   dallas.setWaitForConversion(false);
   R.dsCount = dallas.getDeviceCount();
   for (int i = 0; i < 2; i++) R.dsOk[i] = (i < R.dsCount) && dallas.getAddress(dsAddr[i], i);
-  if (R.dsCount < 2) Serial.printf("DS18B20: found %d of 2 -> %s\n", R.dsCount, R.dsCount == 0 ? "MISSING" : "one MISSING");
-  else Serial.println("DS18B20: 2 found");
-  dallas.setResolution(11);
+  if (R.dsCount > 0) dallas.setResolution(11);
+  pinMode(PIN_ONEWIRE, INPUT_PULLUP);
+  String r;
+  if (R.dsCount == 0) {
+    r = "DS18B20: MISSING  [D4 idle " + String(lineHigh ? "HIGH" : "LOW - shorted to GND or probe wired backwards") + ", presence pulse " + (presence ? "YES (probe answers, but read failed: use a 2k-10k pull-up)" : "NO") + "]";
+    if (lineHigh && !presence) r += "  check: yellow -> D4, red -> 3V3, black -> GND, 2k-10k from D4 to 3V3";
+  }
+  else if (R.dsCount == 1) r = "DS18B20: 1 found -> bottom (water) probe. Turnover check needs 2 probes: off";
+  else r = "DS18B20: 2 found -> top + bottom, turnover check on";
+  if (!quiet || R.dsCount > 0) Serial.println(r);
+  return r;
+}
+
+void sensorsBegin() {
+  dsScan(false);
   analogSetPinAttenuation(PIN_PH, ADC_11db);
   analogSetPinAttenuation(PIN_LDR, ADC_11db);
   analogSetPinAttenuation(PIN_LVL_S, ADC_11db);
@@ -233,6 +479,9 @@ void sensorsBegin() {
 
 void sensorsLoop() {
   unsigned long now = millis();
+  // DS18B20 missing -> rescan every 10 s, so plugging it in works without a reboot
+  static unsigned long dsScanAt = 0;
+  if (R.dsCount == 0 && now - dsScanAt >= 10000) { dsScanAt = now; dsScan(true); }
   // DS18B20: request, read 800 ms later (non-blocking)
   if (!dsConvRunning && now - dsReqAt >= 2000) { dallas.requestTemperatures(); dsReqAt = now; dsConvRunning = true; }
   if (dsConvRunning && now - dsReqAt >= 800) {
@@ -243,15 +492,15 @@ void sensorsLoop() {
       float v = dallas.getTempC(dsAddr[i]);
       t[i] = (v == DEVICE_DISCONNECTED_C || v < -20 || v > 60) ? NAN : v;
     }
-    int a = S.swap ? 1 : 0, b = S.swap ? 0 : 1;
-    R.top = t[a]; R.bottom = t[b];
+    if (R.dsCount == 1) { R.bottom = t[0]; R.top = NAN; }   // single probe sits at the bottom
+    else { int a = S.swap ? 1 : 0, b = S.swap ? 0 : 1; R.top = t[a]; R.bottom = t[b]; }
   }
   // level strip: power 20 ms, read, power off  (every 2 s)
   if (!lvlPowered && now - lvlPowerAt >= 2000) { digitalWrite(PIN_LVL_PWR, HIGH); lvlPowered = true; lvlPowerAt = now; }
   if (lvlPowered && now - lvlPowerAt >= 20) {
     R.lvlMv = avgMv(PIN_LVL_S, 8);
     digitalWrite(PIN_LVL_PWR, LOW); lvlPowered = false;
-    R.level = constrain(R.lvlMv / 15.0, 0, 100);
+    R.level = constrain((R.lvlMv - 150) / 15.0, 0, 100);   // 150 mV = ESP32 ADC floor (dry); 1.65 V+ = full
     R.lvlOk = true;   // a dry strip reads 0 - that is "low water", not a fault
   }
   // flow: pulses per second
@@ -264,7 +513,8 @@ void sensorsLoop() {
     lastSensorAt = now;
     float pinMv = avgMv(PIN_PH, 40);
     R.phMv = pinMv * 1.5;
-    R.phOk = pinMv > 30 && pinMv < 3150;
+    phMvSmooth = isnan(phMvSmooth) ? R.phMv : phMvSmooth + 0.2 * (R.phMv - phMvSmooth);   // ~5 s smoothing
+    R.phOk = pinMv > 160 && pinMv < 3150;    // ~142 mV is the ESP32 ADC floor = 0 V = module unpowered / OUT not wired
     R.ph = R.phOk ? phFromMv(R.phMv) : NAN;
     R.lightMv = avgMv(PIN_LDR, 8);
     R.ldrOk = R.lightMv < 3250;            // open LDR leg -> pin pulled to 3.3 V
@@ -293,8 +543,6 @@ void lcdBegin() {
 }
 
 // ------------------------------------------------------------------ GSM (A7670C)  non-blocking AT engine
-enum JobType { J_CMD, J_SMSHEAD, J_SMSBODY, J_DIAL, J_RAW };
-struct Job { JobType type; String data; unsigned long timeout; };
 const int QN = 32;
 Job jobs[QN]; int qHead = 0, qTail = 0;
 bool gsmPresent = false, gsmReg = false, jobActive = false;
@@ -302,14 +550,18 @@ Job cur; unsigned long jobStart = 0;
 String gsmLine; bool expectSmsBody = false; String smsFrom;
 int gsmCsq = 99; String gsmOperator = "";
 bool callActive = false; unsigned long callStart = 0; bool callAnswered = false;
-unsigned long gsmProbeAt = 0, gsmRegAt = 0, gsmClockAt = 0; int gsmProbeTries = 0;
+unsigned long gsmProbeAt = 0, gsmRegAt = 0, gsmClockAt = 0, clccAt = 0; int gsmProbeTries = 0;
+bool gsmMissingSaid = false, dialOk = false;
 bool gsmDiagPrint = false;
+bool gsmRawPrint = false;          // GSMRAW ON: show every line the modem sends, even before it is "found"
+uint32_t gsmRxBytes = 0, gsmBaud = 115200;
+String printable(const String &l) { String o; for (char c : l) o += (c >= 32 && c < 127) ? c : '?'; return o; }
 
-bool qPush(JobType t, const String &d, unsigned long to = 5000) {
+bool qPush(JobType t, const String &d, unsigned long to) {
   int n = (qTail + 1) % QN; if (n == qHead) { Serial.println("GSM queue full"); return false; }
   jobs[qTail] = {t, d, to}; qTail = n; return true;
 }
-void gsmCmd(const String &c, unsigned long to = 5000) { if (gsmPresent) qPush(J_CMD, c, to); }
+void gsmCmd(const String &c, unsigned long to) { if (gsmPresent) qPush(J_CMD, c, to); }
 
 String ucs2Hex(const String &utf8) {
   String out; const uint8_t *s = (const uint8_t *)utf8.c_str(); size_t i = 0, n = utf8.length();
@@ -322,6 +574,12 @@ String ucs2Hex(const String &utf8) {
     char b[5]; snprintf(b, sizeof(b), "%04X", (unsigned)(cp & 0xFFFF)); out += b;
   }
   return out;
+}
+String ucs2Decode(const String &s) {          // "002B0039..." -> "+9..." (ASCII part only)
+  if (s.length() < 4 || s.length() % 4) return s;
+  for (char c : s) if (!isxdigit(c)) return s;
+  String o; for (size_t i = 0; i + 3 < s.length(); i += 4) { long v = strtol(s.substring(i, i + 4).c_str(), nullptr, 16); o += (v < 128) ? (char)v : '?'; }
+  return o;
 }
 bool hasNonAscii(const String &s) { for (size_t i = 0; i < s.length(); i++) if ((uint8_t)s[i] >= 0x80) return true; return false; }
 
@@ -346,7 +604,7 @@ void sendSms(const String &num, const String &text) {
 void dial(const String &num) {
   if (!gsmPresent || !num.length()) return;
   Serial.printf("CALL -> %s\n", num.c_str());
-  qPush(J_DIAL, "ATD" + num + ";", 10000);
+  qPush(J_DIAL, "ATD" + num + ";", 15000);
 }
 
 void handleCommandFrom(const String &cmd, const String &from);   // forward
@@ -355,16 +613,17 @@ void alarmAck(const String &by);
 void gsmHandleLine(String line) {
   line.trim();
   if (!line.length()) return;
-  if (gsmDiagPrint) Serial.println("  GSM< " + line);
+  if (gsmDiagPrint || gsmRawPrint) Serial.println("  GSM< " + printable(line));
   if (expectSmsBody) {           // the line after +CMT: is the SMS body
     expectSmsBody = false;
+    if (line.length() >= 8 && line.length() % 4 == 0) { String d = ucs2Decode(line); if (d != line) line = d; }
     Serial.printf("SMS <- %s : %s\n", smsFrom.c_str(), line.c_str());
     handleCommandFrom(line, smsFrom);
     return;
   }
   if (line.startsWith("+CMT:")) {           // +CMT: "+9199...","","24/12/10,20:00:00+22"
     int a = line.indexOf('"'), b = line.indexOf('"', a + 1);
-    smsFrom = (a >= 0 && b > a) ? line.substring(a + 1, b) : "";
+    smsFrom = (a >= 0 && b > a) ? ucs2Decode(line.substring(a + 1, b)) : "";
     expectSmsBody = true; return;
   }
   if (line.startsWith("+CCLK:")) {          // +CCLK: "24/12/10,20:15:33+22"
@@ -372,7 +631,7 @@ void gsmHandleLine(String line) {
     if (q >= 0 && line.length() >= (unsigned)q + 18) {
       int yy = line.substring(q + 1, q + 3).toInt();
       int hh = line.substring(q + 10, q + 12).toInt(), mm = line.substring(q + 13, q + 15).toInt(), ss = line.substring(q + 16, q + 18).toInt();
-      if (yy >= 24 && yy < 80 && !S.demo) { setClock(hh * 60 + mm + ss / 60.0); if (!clockFromNet) Serial.println("Clock synced from network: " + hhmm(nowMin())); clockFromNet = true; }
+      if (yy >= 24 && yy <= 60 && !S.demo) { setClock(hh * 60 + mm + ss / 60.0); if (!clockFromNet) Serial.println("Clock synced from network: " + hhmm(nowMin())); clockFromNet = true; }
     }
   }
   if (line.startsWith("+CSQ:")) gsmCsq = line.substring(6).toInt();
@@ -381,15 +640,29 @@ void gsmHandleLine(String line) {
     gsmReg = (st == 1 || st == 5);
   }
   if (line.startsWith("+COPS:")) { int a = line.indexOf('"'), b = line.indexOf('"', a + 1); if (a > 0 && b > a) gsmOperator = line.substring(a + 1, b); }
-  if (line.indexOf("VOICE CALL: BEGIN") >= 0 || line.startsWith("+COLP")) {
+  bool clccActive = false;
+  if (line.startsWith("+CLCC:")) {               // +CLCC: 1,0,<stat>,0,0,...   stat 0 = talking
+    int c1 = line.indexOf(','), c2 = line.indexOf(',', c1 + 1);
+    if (c1 > 0 && c2 > c1) clccActive = line.substring(c1 + 1, c2).toInt() == 0 && line.substring(c2 + 1).toInt() == 0;
+  }
+  if (line.indexOf("VOICE CALL: BEGIN") >= 0 || line.startsWith("+COLP") || clccActive) {
     if (callActive && !callAnswered) { callAnswered = true; Serial.println("Call answered -> alarm acknowledged"); alarmAck("call answered"); qPush(J_CMD, "ATH"); }
   }
-  if (line == "NO CARRIER" || line == "BUSY" || line == "NO ANSWER" || line.indexOf("VOICE CALL: END") >= 0) callActive = false;
+  if (line == "NO CARRIER" || line == "BUSY" || line == "NO ANSWER" || line.indexOf("VOICE CALL: END") >= 0) {
+    if (callActive && !callAnswered) Serial.println("Call not picked up (" + line + ")");
+    callActive = false;
+  }
   if (line.startsWith("RING")) { /* incoming call: ignore */ }
 
   if (jobActive) {
-    if (line == "OK") { if (cur.type == J_SMSBODY) Serial.println("  SMS sent"); jobActive = false; }
-    else if (line.indexOf("ERROR") >= 0) { Serial.println("  GSM error on: " + cur.data.substring(0, 30) + " -> " + line); jobActive = false; }
+    if (line == "OK") { if (cur.type == J_SMSBODY) Serial.println("  SMS sent"); if (cur.type == J_DIAL) dialOk = true; jobActive = false; }
+    else if (line.indexOf("ERROR") >= 0) {
+      Serial.println("  GSM error on: " + cur.data.substring(0, 30) + " -> " + line);
+      if (cur.type == J_DIAL) { callActive = false; Serial.println("  CALL FAILED: this SIM/network may not allow voice (VoLTE). SMS alerts still go out."); }
+      if (cur.type == J_SMSBODY) Serial.println("  SMS FAILED: check SIM balance / SMS pack / network");
+      jobActive = false;
+    }
+    else if (cur.type == J_DIAL && (line == "NO CARRIER" || line == "BUSY")) jobActive = false;
   }
 }
 
@@ -398,14 +671,14 @@ void gsmStartJob(const Job &j) {
   switch (j.type) {
     case J_CMD: case J_SMSHEAD: case J_RAW: gsm.print(j.data); gsm.print("\r"); break;
     case J_SMSBODY: gsm.print(j.data); gsm.write(0x1A); break;
-    case J_DIAL: gsm.print(j.data); gsm.print("\r"); callActive = true; callAnswered = false; callStart = millis(); break;
+    case J_DIAL: gsm.print(j.data); gsm.print("\r"); callActive = true; callAnswered = false; dialOk = false; callStart = millis(); clccAt = millis(); break;
   }
 }
 
 void gsmLoop() {
   // read bytes
   while (gsm.available()) {
-    char c = gsm.read();
+    char c = gsm.read(); gsmRxBytes++;
     if (c == '\n') { gsmHandleLine(gsmLine); gsmLine = ""; }
     else if (c != '\r') {
       gsmLine += c;
@@ -417,23 +690,28 @@ void gsmLoop() {
     }
   }
   unsigned long now = millis();
-  // presence probe at boot: 5 tries, 1 s apart
+  // presence probe: the A7670C needs 10-20 s after power-on, so keep asking
+  // (every 2 s for the first 40 s, then every 10 s forever)
   if (!gsmPresent) {
-    if (gsmProbeTries >= 0 && gsmProbeTries < 6 && now - gsmProbeAt > 1200) {
-      gsmProbeAt = now; gsmProbeTries++;
-      gsm.print("AT\r");
-    }
+    unsigned long gap = now < 40000 ? 2000 : 10000;
+    if (now - gsmProbeAt > gap) { gsmProbeAt = now; gsmProbeTries++; gsm.print("AT\r"); }
+    if (!gsmMissingSaid && now > 40000) { gsmMissingSaid = true; Serial.println("GSM: MISSING (no answer to AT) - check 5V 2A supply, TX/RX, GND. Still retrying..."); }
     return;
   }
   if (jobActive && now - jobStart > cur.timeout) {
-    if (cur.type == J_SMSHEAD) { gsm.write(0x1B); Serial.println("  SMS prompt timeout"); qHead = qTail; }  // drop rest of this SMS
+    if (cur.type == J_SMSHEAD) {                 // no ">" prompt: cancel and drop only this SMS body
+      gsm.write(0x1B); Serial.println("  SMS prompt timeout");
+      if (qHead != qTail && jobs[qHead].type == J_SMSBODY) qHead = (qHead + 1) % QN;
+    }
     else if (cur.type == J_DIAL) { /* call keeps ringing; we hang up later */ }
     else Serial.println("  GSM timeout: " + cur.data.substring(0, 30));
     jobActive = false;
   }
   if (!jobActive && qHead != qTail) { Job j = jobs[qHead]; qHead = (qHead + 1) % QN; gsmStartJob(j); }
+  // while our call rings: ask the modem every 3 s if it was picked up
+  if (callActive && !callAnswered && dialOk && !jobActive && now - clccAt > 3000) { clccAt = now; qPush(J_CMD, "AT+CLCC", 3000); }
   // hang up an unanswered call after 40 s
-  if (callActive && !callAnswered && now - callStart > 40000) { callActive = false; gsm.print("ATH\r"); Serial.println("Call not answered, hung up"); }
+  if (callActive && !callAnswered && now - callStart > 40000) { callActive = false; gsmCmd("ATH"); Serial.println("Call not answered, hung up"); }
   // registration every 60 s, clock every 10 min
   if (now - gsmRegAt > 60000) { gsmRegAt = now; gsmCmd("AT+CEREG?"); gsmCmd("AT+CSQ"); }
   if (now - gsmClockAt > 600000) { gsmClockAt = now; gsmCmd("AT+CCLK?"); }
@@ -443,19 +721,23 @@ void gsmInitSequence() {
   gsmCmd("ATE0"); gsmCmd("AT+CMEE=2");
   gsmCmd("AT+CMGF=1"); gsmCmd("AT+CSCS=\"GSM\"");
   gsmCmd("AT+CNMI=2,2,0,0,0");
-  gsmCmd("AT+CTZU=1"); gsmCmd("AT+COLP=1"); gsmCmd("AT+CLIP=1");
+  gsmCmd("AT+CTZU=1"); gsmCmd("AT+COLP=0"); gsmCmd("AT+CLIP=1");
   gsmCmd("AT+CPIN?"); gsmCmd("AT+CEREG?"); gsmCmd("AT+CSQ"); gsmCmd("AT+CCLK?");
 }
 
 void gsmBegin() {
-  gsm.begin(115200, SERIAL_8N1, PIN_GSM_RX, PIN_GSM_TX);
+  gsm.begin(gsmBaud, SERIAL_8N1, PIN_GSM_RX, PIN_GSM_TX);
   Serial.println("GSM: probing A7670C ...");
 }
 
 // The probe needs to see "OK": we wrap gsmHandleLine for the not-present state
 void gsmProbeLine(const String &l) {
-  if (!gsmPresent && (l == "OK" || l == "AT")) {
-    if (l == "OK") { gsmPresent = true; gsmProbeTries = -1; Serial.println("GSM: A7670C found"); gsmInitSequence(); }
+  if (gsmPresent) return;
+  if (l == "OK" || l == "RDY" || l == "PB DONE" || l == "SMS DONE" || l.startsWith("*ATREADY")) {
+    gsmPresent = true; gsmProbeTries = -1;
+    Serial.println("GSM: A7670C found (" + l + ") after " + String(millis() / 1000) + " s");
+    if (gsmMissingSaid) Serial.println("GSM: it was only slow to boot - OK now");
+    gsmInitSequence();
   }
 }
 
@@ -488,6 +770,10 @@ enum PumpMode { P_AUTO, P_ON, P_OFF } pumpMode = P_AUTO;
 bool pumpOn = false; double pumpOnSince = -1; String pumpWhy = "off";
 long layerRunDay = -1; double layerRunStart = -1;
 unsigned long noFlowSince = 0;
+// 3-phase power, sensed through the aerator's water flow
+bool power3 = false, powerKnown = false;
+double powerOnAt = -1, powerOffAt = -1;            // totalMin of the last change
+unsigned long flowYesSince = 0, flowNoSince = 0;
 
 // history for turnover (one entry per step)
 const int HN = 80;
@@ -517,6 +803,11 @@ String T_live(float d) { return S.kn ? "ಉಸಿರು: ಆಮ್ಲಜನಕ �
                                      : "USIRU: Oxygen very low " + String(d, 1) + " mg/L! Start aerator now"; }
 String T_remind()   { return S.kn ? "ಉಸಿರು: ಎಚ್ಚರಿಕೆ ಇನ್ನೂ ಇದೆ! ನೋಡಿದ ಮೇಲೆ OK ಎಂದು ಉತ್ತರಿಸಿ"
                                   : "USIRU: Alarm still open! Reply OK when you have seen it"; }
+String T_powerOff(const String &t) {
+  return S.kn ? String("ಉಸಿರು: ಕರೆಂಟ್ ಹೋಗಿದೆ, ಏರೇಟರ್ ನಿಂತಿದೆ! ") + (t.length() ? "ಅಪಾಯ " + t + ". " : "") + "ಡೀಸೆಲ್ ಪಂಪ್ ಸಿದ್ಧ"      // <= 70 chars (UCS2 SMS limit)
+              : String("USIRU: 3-phase power OFF, aerator stopped! ") + (t.length() ? "Danger at " + t + ". " : "") + "Keep the diesel pump ready"; }
+String T_powerBack() { return S.kn ? "ಉಸಿರು: ಕರೆಂಟ್ ಬಂದಿದೆ, ಏರೇಟರ್ ಓಡುತ್ತಿದೆ"
+                                   : "USIRU: 3-phase power is back, aerator running"; }
 String T_test()     { return S.kn ? "ಉಸಿರು: ಪರೀಕ್ಷಾ ಸಂದೇಶ. OK ಎಂದು ಉತ್ತರಿಸಿ"
                                   : "USIRU: Test message. Reply OK"; }
 
@@ -595,7 +886,7 @@ void runVerdict(bool manual) {
   float riseToday = (!isnan(phMaxToday) && !isnan(phAtSunrise)) ? phMaxToday - phAtSunrise : NAN;
   if (dayCount >= 1 && avgSun > 0 && todaySun >= 0.8 * avgSun && avgRise > 0.1 && !isnan(riseToday) && riseToday < 0.4 * avgRise) { raise = 1; why += ", algae crash"; }
   if (lowWater()) { raise = 1; why += ", low water"; }
-  if (!isnan(R.top) && R.top >= 32) { raise = 1; why += ", hot surface"; }
+  if (!isnan(R.top) ? R.top >= 32 : (!isnan(R.bottom) && R.bottom >= 31)) { raise = 1; why += ", hot water"; }
   if (raise && v < RED) v = (Risk)(v + 1);
   tonight = v; lastVerdictWhy = why;
   dangerMinOfDay = danger >= 0 ? fmod(now + danger, 1440.0) : -1;
@@ -617,7 +908,15 @@ void stepBrain() {
   if (!night && now >= S.sunrise && lastSunriseDay != day) { if (lastSunriseDay >= 0) dailyRollover(); lastSunriseDay = day; if (isnan(phAtSunrise) && phValid()) phAtSunrise = R.ph; }
 
   // model step
-  model.step(phValid() ? R.ph : -1, T, R.ldrOk ? R.light : 0, pumpOn, dtH, PRESSURE_HPA, S.alk, night);
+  // a real pond changes pH by ~0.1-0.3 per hour. A jump of > 0.4 in one 5-min step means the probe was
+  // lifted out / moved / dipped in something else: skip that step instead of "seeing" an oxygen crash.
+  static float lastStepPh = NAN;
+  float phUse = phValid() ? R.ph : -1;
+  if (phUse > 0 && !isnan(lastStepPh) && fabs(phUse - lastStepPh) > 0.4) {
+    Serial.printf("pH jumped %.2f -> %.2f in one step: probe moved? (ignored for the oxygen model)\n", lastStepPh, phUse);
+    lastStepPh = phUse; phUse = -1;
+  } else if (phUse > 0) lastStepPh = phUse;
+  model.step(phUse, T, R.ldrOk ? R.light : 0, aerating(), dtH, PRESSURE_HPA, S.alk, night);
   if (!night && R.ldrOk) todaySun += R.light * dtH;
   if (phValid() && !night) { if (isnan(phMaxToday) || R.ph > phMaxToday) phMaxToday = R.ph; }
 
@@ -671,8 +970,59 @@ void setPump(bool on, const String &why) {
   pumpOn = on; pumpWhy = why;
   digitalWrite(PIN_PUMP, on ? HIGH : LOW);
 }
+bool aerating() { return S.powerSense ? (pumpOn && power3) : pumpOn; }
+bool powerNow() { return S.powerSense ? power3 : inWindow(nowMin()); }
+double round5(double m) { return fmod(floor(m / 5.0 + 0.5) * 5.0, 1440.0); }
+
+void powerChanged(bool on) {
+  double now = nowMin(), tot = totalMin();
+  power3 = on; powerKnown = true;
+  if (on) {
+    Serial.println("3-PHASE POWER ON at " + hhmm(now) + "  (aerator running, water flowing)");
+    powerOnAt = tot;
+    bool wasFault = pumpFault; pumpFault = false;
+    if (wasFault || AL.open || live >= YELLOW || (isNightAt(now) && tonight == RED)) {   // only when it matters
+      sendSms(S.owner, T_powerBack()); if (S.helper.length()) sendSms(S.helper, T_powerBack());
+    }
+  } else {
+    double ran = powerOnAt >= 0 ? tot - powerOnAt : 0;
+    powerOffAt = tot;
+    Serial.println("3-PHASE POWER OFF at " + hhmm(now) + "  (no water flow; it was on " + String((int)ran) + " min)");
+    // a run of 4 h or more is a real power slot: remember it as the usual window
+    if (powerOnAt >= 0 && ran >= 240) {
+      S.winStart = (int)round5(fmod(powerOnAt, 1440.0)); S.winEnd = (int)round5(now); saveSettings();
+      Serial.println("Power slot learned: " + hhmm(S.winStart) + "-" + hhmm(S.winEnd) + " (tomorrow's plan uses it)");
+    }
+    // tonight's plan must go out before the night: send it now if it has not gone yet
+    if (verdictDay != dayNo() && !isNightAt(now) && now >= 11 * 60) { verdictDay = dayNo(); runVerdict(false); }
+    // risky day: the farmer must know the aerator just stopped
+    if (tonight != GREEN || live >= YELLOW) {
+      pumpFault = true;
+      openAlarm("3-phase OFF", T_powerOff(dangerMinOfDay >= 0 ? hhmm(dangerMinOfDay) : String("")));
+    }
+  }
+}
+
+void powerLoop() {
+  if (!S.powerSense || !pumpOn) return;            // PUMPS OFF: we cannot see the power, keep last state
+  unsigned long ms = millis();
+  bool flowing = S.flowCheck ? (R.flowHz > 1.0) : inWindow(nowMin());   // no flow sensor -> use the schedule
+  if (flowing) { flowNoSince = 0; if (!flowYesSince) flowYesSince = ms; }
+  else { flowYesSince = 0; if (!flowNoSince) flowNoSince = ms; }
+  unsigned long onMs = S.demo ? 2000UL : 10000UL, offMs = S.demo ? 4000UL : 60000UL;
+  if (!power3 && flowYesSince && ms - flowYesSince >= onMs) powerChanged(true);
+  else if (power3 && flowNoSince && ms - flowNoSince >= offMs) powerChanged(false);
+  else if (!powerKnown && flowNoSince && ms - flowNoSince >= offMs) { powerKnown = true; Serial.println("3-phase: OFF (no water flow)"); }
+}
+
 void pumpLoop() {
   double now = nowMin(), tot = totalMin(); long day = dayNo();
+  if (S.powerSense) {                              // aerator stays switched on; flow tells us about the power
+    if (pumpMode == P_OFF) setPump(false, "manual OFF");
+    else setPump(true, power3 ? "running on 3-phase" : "on, waiting for 3-phase");
+    powerLoop();
+    return;
+  }
   if (pumpMode == P_ON) { setPump(true, "manual ON"); }
   else if (pumpMode == P_OFF) { setPump(false, "manual OFF"); }
   else {
@@ -692,7 +1042,7 @@ void pumpLoop() {
     setPump(want, want ? why : "auto off");
   }
   // pump fault: ON but no flow for 2 min (4 s demo)
-  if (pumpOn) {
+  if (pumpOn && S.flowCheck) {
     if (R.flowHz > 1.0) noFlowSince = 0;
     else if (noFlowSince == 0) noFlowSince = millis();
     unsigned long lim = S.demo ? 4000UL : 120000UL;
@@ -709,7 +1059,7 @@ int flags() {
   if (lowWater()) f |= 2;
   if (turnoverFlag) f |= 4;
   if (!gsmPresent || !gsmReg) f |= 8;
-  if (inWindow(nowMin())) f |= 16;
+  if (powerNow()) f |= 16;                          // 3-phase power present (sensed by flow)
   return f;
 }
 String buildPacket() {
@@ -809,6 +1159,8 @@ bool needAuth() {
 void webBegin() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PASS);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // low radio power: still ~10 m of range, much smaller current
+                                        // spikes, so a weak 5 V / 3.3 V supply does not brown out
   Serial.printf("Hotspot: %s / %s  ->  http://%s\n", AP_SSID, AP_PASS, WiFi.softAPIP().toString().c_str());
   if (S.wifiSsid.length()) { WiFi.begin(S.wifiSsid.c_str(), S.wifiPass.c_str()); Serial.println("WiFi: joining " + S.wifiSsid); }
   web.on("/", []() { web.send_P(200, "text/html; charset=utf-8", PAGE); });
@@ -923,6 +1275,7 @@ String statusJson() {
   j += "\"alarmWhy\":\"" + AL.reason + "\",\"danger\":\"" + (dangerMinOfDay >= 0 ? hhmm(dangerMinOfDay) : String("")) + "\",";
   j += "\"top\":\"" + fmt(R.top, 1) + "\",\"bottom\":\"" + fmt(R.bottom, 1) + "\",\"ph\":\"" + fmt(R.ph, 2) + "\",";
   j += "\"light\":\"" + fmt(R.light, 0) + "\",\"level\":\"" + fmt(R.level, 0) + "\",\"flow\":\"" + String(R.flowHz, 1) + "\",";
+  j += "\"power3\":" + String(powerNow() ? 1 : 0) + ",";
   j += "\"pump\":" + String(pumpOn ? 1 : 0) + ",\"pumpWhy\":\"" + pumpWhy + "\",\"flags\":" + String(flags()) + ",";
   j += "\"gsm\":\"" + String(gsmPresent ? (gsmReg ? "OK" : "no network") : "MISSING") + "\",";
   j += "\"lora\":\"" + String(loraOk ? "OK" : "MISSING") + "\",";
@@ -939,18 +1292,24 @@ String statusText() {
   s += String(FW_VERSION) + "  time " + hhmm(nowMin()) + (S.demo ? " (DEMO 60x)" : "") + (clockFromNet ? " net" : "") + "\n";
   s += "DO " + String(model.DO, 2) + " mg/L (sat " + String(usiruDoSat(surfaceT(), PRESSURE_HPA), 2) + ")" + (model.usedFallback ? " [pH fallback]" : "") + "\n";
   s += "Live " + String(RISK_TXT[live]) + "  Tonight " + RISK_TXT[tonight] + " (" + lastVerdictWhy + ")  danger " + (dangerMinOfDay >= 0 ? hhmm(dangerMinOfDay) : String("none")) + "\n";
-  s += "Top " + fmt(R.top, 1) + " Bottom " + fmt(R.bottom, 1) + "  pH " + fmt(R.ph, 2) + "  light " + fmt(R.light, 0) + "%  level " + fmt(R.level, 0) + "%  flow " + String(R.flowHz, 1) + "Hz\n";
-  s += "Pump " + String(pumpOn ? "ON" : "OFF") + " (" + pumpWhy + ") mode " + (pumpMode == P_AUTO ? "AUTO" : pumpMode == P_ON ? "ON" : "OFF") + "  window " + hhmm(S.winStart) + "-" + hhmm(S.winEnd) + "\n";
+  s += (R.dsCount == 1 ? String("Water ") + fmt(R.bottom, 1) + " (bottom probe)" : "Top " + fmt(R.top, 1) + " Bottom " + fmt(R.bottom, 1)) + "  pH " + fmt(R.ph, 2) + "  light " + fmt(R.light, 0) + "%  level " + fmt(R.level, 0) + "%  flow " + String(R.flowHz, 1) + "Hz\n";
+  s += "Pump " + String(pumpOn ? "ON" : "OFF") + " (" + pumpWhy + ") mode " + (pumpMode == P_AUTO ? "AUTO" : pumpMode == P_ON ? "ON" : "OFF") + "  usual slot " + hhmm(S.winStart) + "-" + hhmm(S.winEnd) + "\n";
+  if (S.powerSense) s += "3-phase power " + String(!powerKnown ? "unknown yet" : (power3 ? "ON" : "OFF"))
+       + (power3 && powerOnAt >= 0 ? " since " + hhmm(fmod(powerOnAt, 1440)) : (!power3 && powerOffAt >= 0 ? " since " + hhmm(fmod(powerOffAt, 1440)) : String("")))
+       + "  (sensed by water flow" + (S.flowCheck ? "" : ", flow check OFF -> using the slot times") + ")\n";
+  else s += "Power sense OFF: pump follows the slot " + hhmm(S.winStart) + "-" + hhmm(S.winEnd) + "\n";
   s += "Alarm " + (AL.open ? String("OPEN: ") + AL.reason : String("none")) + "  wake " + (wakeAt >= 0 ? hhmm(fmod(wakeAt, 1440)) : String("--")) + "\n";
   s += "kcal " + String(model.kcal, 2) + "  night rate " + String(model.nightRate, 2) + "  last night " + String(model.lastNightRate, 2) + "\n";
-  s += "Owner " + S.owner + "  Helper " + S.helper + "  Officer " + S.officer + "  ALK " + String(S.alk, 0) + "\n";
-  s += "Lang " + String(S.kn ? "KN" : "EN") + "  Calls " + (S.calls ? "ON" : "OFF") + "  GSM " + (gsmPresent ? (gsmReg ? "registered" : "no network") : "MISSING") + "  LoRa " + (loraOk ? "OK" : "MISSING") + "  WiFi " + (staOk ? WiFi.localIP().toString() : String("hotspot only")) + "\n";
+  s += "SIM " SIM_NUMBER "  Owner " + S.owner + "  Helper " + S.helper + "  Officer " + S.officer + "  ALK " + String(S.alk, 0) + "\n";
+  if (!S.demo && !clockFromNet) s += "!! Clock NOT synced from network - send TIME hh:mm\n";
+  s += "Lang " + String(S.kn ? "KN" : "EN") + "  Calls " + (S.calls ? "ON" : "OFF") + "  FlowCheck " + (S.flowCheck ? "ON" : "OFF") + "  GSM " + (gsmPresent ? (gsmReg ? "registered" : "no network") : "MISSING") + "  LoRa " + (loraOk ? "OK" : "MISSING") + "  WiFi " + (staOk ? WiFi.localIP().toString() : String("hotspot only")) + "\n";
   return s;
 }
 
 String diagText() {
   String s = "--- DIAG ---\n";
-  s += "DS18B20 count " + String(R.dsCount) + "  top " + fmt(R.top, 2) + "  bottom " + fmt(R.bottom, 2) + (S.swap ? " (swapped)" : "") + "\n";
+  s += "DS18B20 count " + String(R.dsCount) + "  top " + fmt(R.top, 2) + "  bottom " + fmt(R.bottom, 2) + (S.swap ? " (swapped)" : "")
+       + (R.dsCount == 1 ? "  [1 probe = bottom/water, turnover check off]" : "") + "\n";
   s += "pH pin mV " + fmt(R.phMv / 1.5, 0) + "  module mV " + fmt(R.phMv, 0) + "  pH " + fmt(R.ph, 2) + (R.phOk ? "" : "  MISSING?") + "\n";
   s += "  cal (" + String(S.calMv1, 0) + "mV=" + String(S.calPh1, 2) + ") (" + String(S.calMv2, 0) + "mV=" + String(S.calPh2, 2) + ")\n";
   s += "LDR mV " + fmt(R.lightMv, 0) + "  light " + fmt(R.light, 0) + "%" + (R.ldrOk ? "" : "  MISSING?") + "\n";
@@ -960,7 +1319,7 @@ String diagText() {
   s += "I2C scan:";
   int n = 0; for (uint8_t a = 1; a < 127; a++) if (i2cPresent(a)) { char b[8]; snprintf(b, sizeof(b), " 0x%02X", a); s += b; n++; }
   s += n ? "\n" : " none\n";
-  s += "LCD " + String(lcd ? "OK" : "MISSING") + "  GSM " + (gsmPresent ? "OK" : "MISSING") + " CSQ " + String(gsmCsq) + "  LoRa " + (loraOk ? "OK" : "MISSING") + "\n";
+  s += "LCD " + String(lcd ? "OK" : "MISSING") + "  GSM " + (gsmPresent ? "OK" : "MISSING") + " CSQ " + String(gsmCsq) + " rxBytes " + String(gsmRxBytes) + " @" + String(gsmBaud) + "  LoRa " + (loraOk ? "OK" : "MISSING") + "\n";
   s += "Hotspot " AP_SSID " " + WiFi.softAPIP().toString() + "  STA " + (staOk ? WiFi.localIP().toString() : String("not connected")) + "\n";
   s += "Cloud " + cloudState() + "  " + S.cloudUrl + "\n";
   s += "Free heap " + String(ESP.getFreeHeap()) + "\n";
@@ -969,10 +1328,11 @@ String diagText() {
 
 // ------------------------------------------------------------------ COMMANDS
 const char *HELP_TXT =
-  "STATUS DIAG GSMDIAG HELP | OWNER/HELPER/OFFICER +91.. | ALK x | DO x | CAL 6.86 / CAL 4.00\n"
+  "STATUS DIAG GSMDIAG HELP | OWNER/HELPER/OFFICER +91.. | ALK x | DO x | PHWATCH [s] | CAL x (twice, two liquids) | CALRESET | DSSCAN\n"
   "WINDOW hh:mm-hh:mm | SUNRISE hh:mm | SUNSET hh:mm | TIME hh:mm | MARGIN x\n"
   "PUMPS ON/OFF/AUTO | DEMO ON/OFF | CALLS ON/OFF | LANG KN/EN | SWAP | VERDICT\n"
-  "TESTSMS | TESTCALL | OK | WIFI <ssid> <pass> | OTA | OTAURL <url> | CLOUD <url>/OFF/NOW | REBOOT\n";
+  "TESTSMS | TESTCALL | OK | FLOWCHECK ON/OFF | POWERSENSE ON/OFF | GSMRAW ON/OFF | GSMBAUD n | AT... | WIFI <ssid> <pass>\n"
+  "OTA | OTAURL <url> | CLOUD <url>/OFF/NOW | REBOOT\n";
 
 String handleCommand(String cmd, const String &from) {
   cmd.trim();
@@ -982,8 +1342,19 @@ String handleCommand(String cmd, const String &from) {
   if (up == "HELP") return HELP_TXT;
   if (up == "STATUS") return statusText();
   if (up == "DIAG") return diagText();
+  if (up == "DSSCAN" || up == "TEMPSCAN") return dsScan(false);
+  if (up == "GSMRAW ON" || up == "GSMRAW OFF") { gsmRawPrint = (up == "GSMRAW ON"); return String("Raw modem view ") + (gsmRawPrint ? "ON (every modem line prints as GSM<)" : "OFF") + "  bytes received so far: " + String(gsmRxBytes); }
+  if (up.startsWith("GSMBAUD ")) {
+    long b = arg.toInt(); if (b < 1200) return "GSMBAUD 115200 | 57600 | 9600";
+    gsmBaud = b; gsm.end(); gsm.begin(gsmBaud, SERIAL_8N1, PIN_GSM_RX, PIN_GSM_TX); gsmRxBytes = 0;
+    return "GSM serial now " + String(gsmBaud) + " baud";
+  }
+  if (from == "serial" && up.startsWith("AT")) {        // pass-through: type any AT command in the Serial Monitor
+    gsmRawPrint = true; gsm.print(cmd); gsm.print("\r");
+    return "-> modem: " + cmd + "   (answers print as GSM<)";
+  }
   if (up == "GSMDIAG") {
-    if (!gsmPresent) return "GSM MISSING (check TX/RX wires, power 2A, GND)";
+    if (!gsmPresent) return "GSM MISSING. Bytes received from the modem since boot: " + String(gsmRxBytes) + (gsmRxBytes ? " (it talks: power dips or wrong baud)" : " (nothing at all: modem TXD -> GPIO 16 wire, or modem not powered/booted)") + ". Try GSMRAW ON and type AT";
     gsmDiagPrint = true;
     gsmCmd("AT+CPIN?"); gsmCmd("AT+CSQ"); gsmCmd("AT+CEREG?"); gsmCmd("AT+COPS?", 10000); gsmCmd("AT+CCLK?");
     return "GSMDIAG sent, answers print on Serial (CSQ " + String(gsmCsq) + ", op " + gsmOperator + ")";
@@ -995,11 +1366,28 @@ String handleCommand(String cmd, const String &from) {
   if (up.startsWith("ALK ")) { S.alk = arg.toFloat(); saveSettings(); return "Alkalinity " + String(S.alk, 0); }
   if (up.startsWith("MARGIN ")) { S.margin = arg.toFloat(); saveSettings(); return "Margin " + String(S.margin, 1); }
   if (up.startsWith("DO ")) { float d = arg.toFloat(); if (d <= 0 || d > 25) return "DO value?"; model.meterReading(d); return "DO set " + String(d, 1) + ", kcal " + String(model.kcal, 2); }
+  if (up == "PHWATCH" || up.startsWith("PHWATCH ")) {
+    int secs = arg.length() ? arg.toInt() : 20; if (secs < 3 || secs > 120) secs = 20;
+    phWatchUntil = millis() + secs * 1000UL; phWatchAt = 0; phWatchPrev = NAN;
+    return "Watching pH + water level for " + String(secs) + " s (one line per second). Wait until pH says steady, then CAL.";
+  }
+  if (up == "CALRESET") { S.calMv1 = 2540; S.calPh1 = 6.86; S.calMv2 = 3050; S.calPh2 = 4.00; S.calNext = 0; saveSettings(); return "pH calibration back to factory numbers. Next CAL = point 1"; }
   if (up.startsWith("CAL ")) {
     float p = arg.toFloat(); if (p < 1 || p > 13) return "CAL pH?";
-    float mv = R.phMv; if (isnan(mv)) return "pH probe MISSING";
-    if (fabs(p - 6.86) < 1.0 || p > 6) { S.calMv1 = mv; S.calPh1 = p; } else { S.calMv2 = mv; S.calPh2 = p; }
-    saveSettings(); return "CAL saved: " + String(mv, 0) + " mV = pH " + String(p, 2);
+    if (!R.phOk) return "pH probe MISSING (GPIO 34 reads 0 V)";
+    float mv = isnan(phMvSmooth) ? R.phMv : phMvSmooth;
+    // two CALs in a row = a fresh 2-point calibration (any two liquids, any order, any module direction)
+    int slot = S.calNext;
+    if (slot == 0) { S.calMv1 = mv; S.calPh1 = p; } else { S.calMv2 = mv; S.calPh2 = p; }
+    S.calNext = 1 - slot;
+    saveSettings();
+    String r = "CAL saved: " + String(mv, 0) + " mV = pH " + String(p, 2) + (slot == 0 ? "  (point 1 of 2: now CAL the second liquid)" : "  (point 2 of 2: calibration complete)");
+    if (slot == 1) {                                            // both points are fresh: check them
+      if (fabs(S.calPh2 - S.calPh1) < 1.5) r += "  !! use two liquids at least 2 pH apart (e.g. 7UP 3.3 + baking soda 8.3)";
+      else if (fabs(S.calMv2 - S.calMv1) < 50) r += "  !! almost no voltage change between the liquids: probe dry or not connected";
+      else r += "  -> " + String(fabs((S.calMv2 - S.calMv1) / (S.calPh2 - S.calPh1)), 0) + " module-mV per pH unit";
+    }
+    return r;
   }
   if (up.startsWith("WINDOW ")) {
     int d = arg.indexOf('-'); if (d < 0) return "WINDOW hh:mm-hh:mm";
@@ -1016,12 +1404,19 @@ String handleCommand(String cmd, const String &from) {
   if (up == "DEMO OFF") { rebaseClock(); S.demo = false; saveSettings(); gsmCmd("AT+CCLK?"); return "DEMO OFF"; }
   if (up == "CALLS ON") { S.calls = true; saveSettings(); return "Calls ON"; }
   if (up == "CALLS OFF") { S.calls = false; saveSettings(); return "Calls OFF (SMS reminders)"; }
+  if (up == "FLOWCHECK ON") { S.flowCheck = true; saveSettings(); return "Flow check ON (no flow 2 min -> PUMP_FAULT)"; }
+  if (up == "POWERSENSE ON") { S.powerSense = true; saveSettings(); return "Power sense ON: aerator stays on, water flow = 3-phase power"; }
+  if (up == "POWERSENSE OFF") { S.powerSense = false; power3 = false; powerKnown = false; saveSettings(); return "Power sense OFF: pump follows WINDOW + oxygen rules"; }
+  if (up == "FLOWCHECK OFF") { S.flowCheck = false; pumpFault = false; saveSettings(); return "Flow check OFF"; }
   if (up == "LANG KN") { S.kn = true; saveSettings(); return "Language Kannada"; }
   if (up == "LANG EN") { S.kn = false; saveSettings(); return "Language English"; }
   if (up == "SWAP") { S.swap = !S.swap; saveSettings(); return String("Probes swapped: ") + (S.swap ? "yes" : "no"); }
   if (up == "VERDICT") { runVerdict(true); return "Tonight " + String(RISK_TXT[tonight]) + " (" + lastVerdictWhy + ")"; }
   if (up == "TESTSMS") { sendSms(S.owner, T_test()); return "Test SMS queued to " + S.owner; }
-  if (up == "TESTCALL") { openAlarm("TEST", T_test()); return "Test alarm opened"; }
+  if (up == "TESTCALL") {
+    if (!S.calls) return "Calls are OFF. Send CALLS ON first";
+    openAlarm("TEST", T_test()); return "Test alarm: SMS + call to " + S.owner + ". Pick up (or reply OK) to stop it";
+  }
   if (up.startsWith("WIFI ")) {
     int sp = arg.indexOf(' ');
     S.wifiSsid = sp > 0 ? arg.substring(0, sp) : arg; S.wifiPass = sp > 0 ? arg.substring(sp + 1) : "";
@@ -1057,12 +1452,15 @@ void lcdLoop() {
   lcdAt = now;
   if (now - lcdRotAt >= 3000) { lcdRotAt = now; lcdPage = (lcdPage + 1) % 4; }
   char l1[17], l2[17];
-  const char *rk = live == RED ? "RED " : live == YELLOW ? "YEL " : "OK  ";
-  snprintf(l1, 17, "%s %s O2%4.1f", hhmm(nowMin()).c_str(), rk, max(model.DO, 0.0));
+  const char *rk = live == RED ? "RED" : live == YELLOW ? "YEL" : "OK ";
+  snprintf(l1, 17, "%s %s O2%4.1f", hhmm(nowMin()).c_str(), rk, max(model.DO, 0.0));   // 16 chars
   switch (lcdPage) {
     case 0: snprintf(l2, 17, "Danger %s", dangerMinOfDay >= 0 ? hhmm(dangerMinOfDay).c_str() : "--:--"); break;
-    case 1: snprintf(l2, 17, "T%4.1f/%4.1f pH%4.2f", isnan(R.top) ? 0 : R.top, isnan(R.bottom) ? 0 : R.bottom, isnan(R.ph) ? 0 : R.ph); break;
-    case 2: snprintf(l2, 17, "Win%d Aer%d F%c L%d", inWindow(nowMin()) ? 1 : 0, pumpOn ? 1 : 0, R.flowHz > 1 ? 'y' : 'n', isnan(R.level) ? 0 : (int)(R.level / 10)); break;
+    case 1:
+      if (isnan(R.top)) snprintf(l2, 17, "Water%5.1f pH%3.1f", isnan(R.bottom) ? 0 : R.bottom, isnan(R.ph) ? 0 : R.ph);
+      else snprintf(l2, 17, "T%4.1f/%4.1f pH%3.1f", R.top, isnan(R.bottom) ? 0 : R.bottom, isnan(R.ph) ? 0 : R.ph);
+      break;
+    case 2: snprintf(l2, 17, "3ph %s Aer%d L%d", powerNow() ? "ON " : "off", aerating() ? 1 : 0, isnan(R.level) ? 0 : (int)(R.level / 10)); break;
     default: snprintf(l2, 17, "GSM%c LoRa%c %s", gsmPresent && gsmReg ? '+' : '-', loraOk ? '+' : '-', AL.open ? "ALM" : ""); break;
   }
   lcd->setCursor(0, 0); lcd->print(l1); for (int i = strlen(l1); i < 16; i++) lcd->print(' ');
@@ -1095,12 +1493,11 @@ unsigned long stepAt = 0;
 void gsmRawLoop() {
   if (gsmPresent) { gsmLoop(); return; }
   while (gsm.available()) {
-    char c = gsm.read();
-    if (c == '\n') { String l = gsmLine; l.trim(); gsmProbeLine(l); gsmLine = ""; }
+    char c = gsm.read(); gsmRxBytes++;
+    if (c == '\n') { String l = gsmLine; l.trim(); if (gsmRawPrint && l.length()) Serial.println("  GSM< " + printable(l)); gsmProbeLine(l); gsmLine = ""; }
     else if (c != '\r' && gsmLine.length() < 100) gsmLine += c;
   }
   gsmLoop();
-  if (!gsmPresent && gsmProbeTries >= 6) { gsmProbeTries = -1; Serial.println("GSM: MISSING (no answer to AT)"); }
 }
 
 void setup() {
@@ -1111,6 +1508,7 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT); digitalWrite(PIN_BUZZER, LOW);
   pinMode(PIN_BTN, INPUT_PULLUP);
   loadSettings();
+  Serial.println("SIM " SIM_NUMBER "   alarms call + SMS: " + S.owner + (S.calls ? "  (calls ON)" : "  (calls OFF, SMS only)"));
   if (S.demo) { clockBaseMin = 15 * 60; Serial.println("DEMO mode: clock 60x from 15:00"); }
   else clockBaseMin = 15 * 60;   // until the modem gives real time (or TIME hh:mm)
   clockBaseMs = millis();
@@ -1143,5 +1541,13 @@ void loop() {
   pumpLoop();
   alarmLoop();
   lcdLoop();
+  if (phWatchUntil && millis() - phWatchAt >= 1000) {          // PHWATCH: one line per second
+    phWatchAt = millis();
+    float d = isnan(phWatchPrev) || isnan(R.ph) ? 0 : R.ph - phWatchPrev; phWatchPrev = R.ph;
+    Serial.printf("pH %s  module %4.0f mV (smoothed %4.0f)  change %+.02f %-11s |  LEVEL %3.0f%%  strip %4.0f mV%s\n",
+                  fmt(R.ph, 2).c_str(), R.phMv, phMvSmooth, d, fabs(d) < 0.02 ? "steady" : "settling...",
+                  isnan(R.level) ? 0 : R.level, R.lvlMv, lowWater() ? "  (LOW WATER)" : "");
+    if ((long)(millis() - phWatchUntil) >= 0) { phWatchUntil = 0; Serial.println("PHWATCH done"); }
+  }
   delay(2);
 }
