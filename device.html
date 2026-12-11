@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="kn" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USIRU-POND · ಸಾಧನದ ಪುಟ (ಮುನ್ನೋಟ)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Tamma+2:wght@500;600;700&family=Noto+Sans+Kannada:wght@400;500;600&family=Noto+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .dev { max-width: 760px; margin: 0 auto; padding: 18px 18px 40px; }
+  .dev-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .dev-top .id { font-family: "Baloo Tamma 2", sans-serif; font-size: 24px; font-weight: 700; color: var(--teal); }
+  .dev-note { background: #f9ecd2; color: #8a5a00; border-radius: 10px; padding: 8px 12px; font-size: 14px; margin: 10px 0 4px; }
+  .big { font-family: "Baloo Tamma 2", sans-serif; font-size: 30px; font-weight: 700; border-radius: 12px; padding: 10px 16px; text-align: center; margin: 12px 0 4px; }
+  .big.g { color: var(--green); background: #e2f0e5; } .big.y { color: var(--yellow); background: #f9ecd2; } .big.r { color: var(--red); background: #f8e1da; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+  .tile { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .tile span { display: block; font-size: 13px; color: var(--mute); }
+  .tile b { font-size: 20px; color: var(--teal); }
+  .tile.main b { font-size: 28px; font-family: "Baloo Tamma 2", sans-serif; }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13px; white-space: pre-wrap; margin: 6px 0 12px; font-family: ui-monospace, Consolas, monospace; }
+  .cmds { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cmds button { border: 1.5px solid var(--teal); background: transparent; color: var(--teal); border-radius: 8px; padding: 2px 12px; cursor: pointer; }
+  .cmds button:hover { background: var(--teal); color: #fff; }
+  .links { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+</style>
+</head>
+<body translate="no" class="notranslate">
+<div class="dev">
+  <div class="dev-top"><div><span class="id">USIRU-POND</span> <span class="mute small" id="ver"></span></div><button class="lang" id="lang">English</button></div>
+  <p class="dev-note" id="note"></p>
+  <div id="st" class="big"></div>
+  <p class="small mute" id="sub"></p>
+  <div class="tiles" id="tiles"></div>
+  <h3 id="hLog"></h3>
+  <pre id="log"></pre>
+  <h3 id="hCmd"></h3>
+  <div class="cmds"><button data-c="STATUS">STATUS</button><button data-c="DIAG">DIAG</button><button data-c="TESTSMS">TESTSMS</button><button data-c="DEMO ON">DEMO ON</button><button data-c="OK">OK</button></div>
+  <pre id="out"></pre>
+  <div class="links"><a id="real" href="http://192.168.4.1/"></a><a id="home" href="index.html"></a></div>
+</div>
+<script src="js/demo.js"></script>
+<script>
+/* Preview of the pond unit's own Wi-Fi page (the one at http://192.168.4.1 on the USIRU-POND hotspot),
+   filled with the same labelled sample night as the home page (js/demo.js). Nothing here talks to a device. */
+(function () {
+  const ip = (new URLSearchParams(location.search).get('ip') || '192.168.4.1').replace(/[^\w.:-]/g, '');
+  let kn = true;
+  const t = (a, b) => kn ? a : b;
+  const RK = [['ಸುರಕ್ಷಿತ', 'SAFE', 'g'], ['ಎಚ್ಚರ', 'CAREFUL', 'y'], ['ಅಪಾಯ', 'DANGER', 'r']];
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function events(h) {                     // pump / alarm changes in the last 12 h, newest first
+    const out = [];
+    for (let i = 1; i < h.length; i++) {
+      const a = h[i - 1].d, b = h[i].d;
+      if (b.pump && !a.pump) out.push(b.time + '  ' + t('ಪಂಪ್ ಚಾಲೂ (ಆಮ್ಲಜನಕ ಕಡಿಮೆ, ತಾನಾಗಿಯೇ)', 'Pump ON (auto: oxygen low)'));
+      if (!b.pump && a.pump) out.push(b.time + '  ' + t('ಪಂಪ್ ನಿಲ್ಲಿಸಲಾಗಿದೆ (ಆಮ್ಲಜನಕ ಮತ್ತೆ ಏರುತ್ತಿದೆ)', 'Pump OFF (oxygen rising again)'));
+      if (b.alarm && !a.alarm) out.push(b.time + '  ' + t('ಅಲಾರಂ: ಆಮ್ಲಜನಕ ಕಡಿಮೆ · SMS + ಮನೆಯ ಘಟಕ', 'ALARM: oxygen low · SMS + house unit'));
+      if (!b.alarm && a.alarm) out.push(b.time + '  ' + t('ಅಲಾರಂ ನಿಲ್ಲಿಸಲಾಗಿದೆ (ಮನೆಯ ಬಟನ್)', 'Alarm acknowledged (house button)'));
+      if (Number(b.light) > 0 && Number(a.light) === 0) out.push(b.time + '  ' + t('ಸೂರ್ಯೋದಯ: ಬೆಳಕು ಬಂತು', 'Sunrise: light detected'));
+    }
+    return out.reverse();
+  }
+
+  function draw() {
+    const now = Date.now() / 1000, h = window.UsiruDemo.history(now), d = h[h.length - 1].d;
+    $('ver').textContent = d.ver + ' · ' + ip;
+    $('lang').textContent = kn ? 'English' : 'ಕನ್ನಡ';
+    document.documentElement.lang = kn ? 'kn' : 'en';
+    $('note').textContent = t('ಮುನ್ನೋಟ (ಮಾದರಿ ಮಾಹಿತಿ): ಕೊಳದ ಘಟಕದ ಸ್ವಂತ Wi‑Fi ಪುಟ ಹೀಗೆ ಕಾಣುತ್ತದೆ. ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದಿದ್ದರೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ನಿಜವಾದ ಪುಟಕ್ಕೆ ಫೋನ್ ಅನ್ನು USIRU-POND Wi‑Fi ಗೆ (ಪಾಸ್‌ವರ್ಡ್ usiru1234) ಜೋಡಿಸಿ ಕೆಳಗಿನ ಲಿಂಕ್ ತೆರೆಯಿರಿ.',
+      'Preview (sample data): this is how the pond unit\'s own Wi‑Fi page looks. It works with no internet. For the real page, join the phone to the USIRU-POND Wi‑Fi (password usiru1234) and open the link below.');
+    let st, cls;
+    if (d.alarm) { st = t('ಎಚ್ಚರಿಕೆ! ಕೆರೆ ನೋಡಿ', 'ALARM! Check pond'); cls = 'r'; }
+    else { const R = RK[Math.max(d.live, d.tonight)]; st = t(R[0], R[1]); cls = R[2]; }
+    $('st').textContent = st; $('st').className = 'big ' + cls;
+    $('sub').textContent = t('ಈಗ ', 'Now ') + t(RK[d.live][0], RK[d.live][1]) + ' · ' + t('ಇಂದು ರಾತ್ರಿ ', 'Tonight ') + t(RK[d.tonight][0], RK[d.tonight][1]) +
+      ' · ' + t('ಅಪಾಯದ ಸಮಯ ', 'danger at ') + d.danger + ' · ' + t('ಕೊಳದ ಸಮಯ ', 'pond time ') + d.time;
+    const tiles = [
+      [t('ಆಮ್ಲಜನಕ (ಅಂದಾಜು)', 'Oxygen (estimate)'), d.do.toFixed(1) + ' mg/L', 'main'],
+      [t('ಮೇಲ್ಮೈ ತಾಪ', 'Surface temp'), d.top + '°C'], [t('ತಳದ ತಾಪ', 'Bottom temp'), d.bottom + '°C'],
+      ['pH', d.ph], [t('ಬೆಳಕು', 'Light'), d.light + '%'], [t('ನೀರಿನ ಮಟ್ಟ', 'Water level'), d.level + '%'],
+      [t('ಪಂಪ್', 'Pump'), d.pump ? t('ಚಾಲೂ', 'ON') : t('ನಿಂತಿದೆ', 'OFF')], [t('ಗರಿಷ್ಠ ಸಾಧ್ಯ ಆಮ್ಲಜನಕ', 'Max possible oxygen'), d.sat.toFixed(1) + ' mg/L'],
+      [t('ಮನೆಯ ಘಟಕ', 'House unit'), t('ಸರಿ · ', 'OK · ') + d.houseAge + t(' ಸೆ. ಹಿಂದೆ', ' s ago')],
+      ['LoRa · 4G', d.lora + ' · ' + d.gsm], ['Wi‑Fi', t('ಹಾಟ್‌ಸ್ಪಾಟ್ ', 'hotspot ') + ip]
+    ];
+    $('tiles').innerHTML = tiles.map(x => '<div class="tile ' + (x[2] || '') + '"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>').join('');
+    $('hLog').textContent = t('ಇತ್ತೀಚಿನ ಘಟನೆಗಳು', 'Recent events');
+    $('log').textContent = events(h).join('\n') || t('ಯಾವುದೇ ಘಟನೆ ಇಲ್ಲ', 'No events');
+    $('hCmd').textContent = t('ಆಜ್ಞೆಗಳು', 'Commands');
+    $('real').href = 'http://' + ip + '/';
+    $('real').textContent = t('ನಿಜವಾದ ಸಾಧನದ ಪುಟ ತೆರೆಯಿರಿ', 'Open the real device page') + ' (http://' + ip + ')';
+    $('home').textContent = t('← ಮುಖಪುಟ', '← Home');
+  }
+
+  document.querySelectorAll('.cmds button').forEach(b => b.addEventListener('click', () => {
+    const now = Date.now() / 1000, h = window.UsiruDemo.history(now), d = h[h.length - 1].d, c = b.dataset.c;
+    $('out').textContent = c === 'STATUS'
+      ? d.ver + '  time ' + d.time + '\nOxygen ' + d.do.toFixed(2) + ' mg/L (max ' + d.sat.toFixed(2) + ')  now ' + RK[d.live][1] + '  tonight ' + RK[d.tonight][1] + '  danger ' + d.danger +
+        '\nWater top ' + d.top + ' C  bottom ' + d.bottom + ' C  pH ' + d.ph + '  light ' + d.light + '%  level ' + d.level + '%' +
+        '\nPump ' + (d.pump ? 'ON' : 'OFF') + '  GSM ' + d.gsm + '  LoRa ' + d.lora + '  WiFi hotspot ' + ip + '\nHardware: all OK\n' + t('(ಮುನ್ನೋಟ: ಮಾದರಿ ಮಾಹಿತಿ)', '(preview: sample data)')
+      : t('ಮುನ್ನೋಟ: "' + c + '" ಆಜ್ಞೆ ನಿಜವಾದ ಸಾಧನದಲ್ಲಿ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತದೆ.', 'Preview: the "' + c + '" command works only on the real device.');
+  }));
+  $('lang').addEventListener('click', () => { kn = !kn; draw(); });
+  draw(); setInterval(draw, 10000);
+})();
+</script>
+</body>
+</html>
