@@ -4,7 +4,7 @@
      every 20 s in DEMO mode, and at once when the verdict, pump or alarm changes.
    - Weather comes from Open-Meteo (free, no key). */
 (function () {
-  const RELAY = 'https://ntfy.sh/usiru-gpp-pond-2026/json?poll=1&since=';   // + 'latest' or '2h' (first load, for the frozen check)
+  const RELAY = 'https://ntfy.sh/usiru-gpp-pond-2026/json?poll=1&since=';   // + 'latest' or '12h' (first load: frozen check + analytics)
   // testing only: ?relay=<same-site path> reads recorded posts instead of the live relay
   const qRelay = new URLSearchParams(location.search).get('relay');
   const RELAY_URL = qRelay && qRelay.startsWith('/') ? qRelay + '?since=' : RELAY;
@@ -22,7 +22,7 @@
       pump: 'ಪಂಪ್', on: 'ಚಾಲೂ', off: 'ನಿಂತಿದೆ', now: 'ಈಗ', tonight: 'ಇಂದು ರಾತ್ರಿ', danger: 'ಅಪಾಯದ ಸಮಯ', alarm: 'ಅಲಾರಂ', none: 'ಇಲ್ಲ',
       lv: ['ಸುರಕ್ಷಿತ', 'ಎಚ್ಚರ', 'ಅಪಾಯ'], parts: 'ಭಾಗಗಳು',
       wTitle: 'ಮೈಸೂರು ಹವಾಮಾನ (ನೇರ)', wNow: 'ಈಗ', wCloud: 'ಮೋಡ', wMax: 'ಇಂದಿನ ಗರಿಷ್ಠ', wMin: 'ಕನಿಷ್ಠ', wSun: 'ಸೂರ್ಯೋದಯ / ಸೂರ್ಯಾಸ್ತ', wAvg: 'ಇಂದಿನ ಸರಾಸರಿ', wHum: 'ತೇವಾಂಶ',
-      hwTitle: 'ಸಾಧನದ ಆರೋಗ್ಯ', pondUnit: 'ಕೊಳದ ಘಟಕ', houseUnit: 'ಮನೆಯ ಘಟಕ', ok: 'ಸರಿ', fault: 'ದೋಷ', unknown: 'ಗೊತ್ತಿಲ್ಲ', silent: 'ಮಾಹಿತಿ ಬರುತ್ತಿಲ್ಲ',
+      hwTitle: 'ಸಾಧನದ ಆರೋಗ್ಯ', pondUnit: 'ಕೊಳದ ಘಟಕ', houseUnit: 'ಮನೆಯ ಘಟಕ', ok: 'ಸರಿ', fault: 'ದೋಷ', unknown: 'ಗೊತ್ತಿಲ್ಲ', na: 'ಜೋಡಿಸಿಲ್ಲ', silent: 'ಮಾಹಿತಿ ಬರುತ್ತಿಲ್ಲ',
       bOk: 'ಎಲ್ಲಾ ಭಾಗಗಳು ಸರಿಯಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತಿವೆ', bFault: 'ಹಾರ್ಡ್‌ವೇರ್ ದೋಷ: ', bNoData: 'ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ, ಸಾಧನದ ಆರೋಗ್ಯ ತಿಳಿಯದು',
       bSilent: m => 'ಕೊಳದ ಘಟಕದಿಂದ ' + m + ' ನಿಮಿಷದಿಂದ ಮಾಹಿತಿ ಬಂದಿಲ್ಲ: ವಿದ್ಯುತ್, Wi‑Fi ಅಥವಾ ಬೋರ್ಡ್ ಹಾಳಾಗಿರಬಹುದು. ಘಟಕವನ್ನು ಪರಿಶೀಲಿಸಿ.',
       frozen: m => 'ರೀಡಿಂಗ್‌ಗಳು ' + m + ' ನಿಮಿಷದಿಂದ ಬದಲಾಗಿಲ್ಲ (ಸೆನ್ಸರ್/ಫರ್ಮ್‌ವೇರ್ ನಿಂತಿದೆ)', hSilent: 'ಮನೆಯ ಘಟಕ ಮೌನವಾಗಿದೆ (ವಿದ್ಯುತ್/LoRa)',
@@ -38,7 +38,7 @@
       pump: 'Pump', on: 'ON', off: 'OFF', now: 'Now', tonight: 'Tonight', danger: 'Danger time', alarm: 'Alarm', none: 'none',
       lv: ['SAFE', 'CAREFUL', 'DANGER'], parts: 'Parts',
       wTitle: 'Mysuru weather (live)', wNow: 'Now', wCloud: 'Cloud', wMax: 'Today max', wMin: 'min', wSun: 'Sunrise / sunset', wAvg: 'today average', wHum: 'Humidity',
-      hwTitle: 'Device health', pondUnit: 'Pond unit', houseUnit: 'House unit', ok: 'OK', fault: 'FAULT', unknown: 'unknown', silent: 'not sending',
+      hwTitle: 'Device health', pondUnit: 'Pond unit', houseUnit: 'House unit', ok: 'OK', fault: 'FAULT', unknown: 'unknown', na: 'not fitted', silent: 'not sending',
       bOk: 'All parts are working', bFault: 'Hardware fault: ', bNoData: 'No data yet, device health unknown',
       bSilent: m => 'Pond unit has sent nothing for ' + m + ' min: power, Wi‑Fi or the board may have failed. Check the unit.',
       frozen: m => 'readings unchanged for ' + m + ' min (sensor or firmware stuck)', hSilent: 'House unit is silent (power/LoRa)',
@@ -52,24 +52,26 @@
   const num = (v, u) => (v === undefined || v === null || v === '--' || v === '' || isNaN(Number(v))) ? '--' : Number(v) + (u || '');
 
   let last = null, lastAt = 0, weather = null, weatherErr = false;
-  let history = [], firstPoll = true;   // [{t, d}] oldest -> newest, last 2 h
+  let history = [], firstPoll = true, lastId = '';   // [{t, d}] oldest -> newest, last 12 h (the relay keeps 12 h)
 
   async function pollDevice() {
     try {
-      const txt = await fetch(RELAY_URL + (firstPoll ? '2h' : 'latest'), { cache: 'no-store' }).then(r => r.text());
+      const txt = await fetch(RELAY_URL + (firstPoll ? '12h' : (lastId || 'latest')), { cache: 'no-store' }).then(r => r.text());
       firstPoll = false;
       const lines = txt.trim().split('\n').filter(Boolean);
       for (const ln of lines) {                       // oldest first
         let ev; try { ev = JSON.parse(ln); } catch (e) { continue; }
         if (ev.event !== 'message') continue;
+        if (ev.id) lastId = ev.id;
         let d; try { d = JSON.parse(ev.message); } catch (e) { continue; }
         if (d.test || d.dev !== 'pond') continue;        // ignore test posts
         if (!history.length || ev.time > history[history.length - 1].t) history.push({ t: ev.time, d });
         if (ev.time >= lastAt) { last = d; lastAt = ev.time; }
       }
-      const cut = Date.now() / 1000 - 7200; history = history.filter(h => h.t >= cut);
+      const cut = Date.now() / 1000 - 43200; history = history.filter(h => h.t >= cut);
     } catch (e) { /* keep the old value, the age shows it */ }
     drawDevice();
+    if (window.UsiruAna && window.UsiruAna.update) window.UsiruAna.update(history, last, lastAt);
   }
 
   function drawDevice() {

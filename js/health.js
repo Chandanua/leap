@@ -46,7 +46,13 @@
       let why = '';
       if (hw && hw[p] !== undefined) why = hw[p] === 'ok' ? '' : hw[p];
       else if (!hw) {                          // older firmware: infer from the values
-        if (['top', 'bottom', 'ph', 'light', 'level'].includes(p) && missing(d[p])) why = 'no reading';
+        // a sensor that never gave a value in the history is "not fitted" (e.g. one probe, no pH board),
+        // a sensor that gave values before and now gives nothing is a fault
+        if (['top', 'bottom', 'ph', 'light', 'level'].includes(p) && missing(d[p])) {
+          const hs = Array.isArray(history) ? history : [];
+          if (hs.length >= 3 && !hs.some(h => h.d && !missing(h.d[p]))) { out.pond.push({ part: p, state: 'na', why: '' }); continue; }
+          why = 'no reading';
+        }
         if (p === 'lora' && d.lora === 'MISSING') why = 'radio not answering';
         if (p === 'gsm' && d.gsm === 'MISSING') why = 'modem not answering';
         if (p === 'pump' && (d.flags & 1)) why = 'no water flow while ON';
