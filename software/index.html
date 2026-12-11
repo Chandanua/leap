@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="kn" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ಉಸಿರು · USIRU – ಮೀನಿನ ಕೊಳ ಆಮ್ಲಜನಕ ಎಚ್ಚರಿಕೆ</title>
+<meta name="description" content="USIRU: low-cost early warning for oxygen crashes in fish ponds. Works offline with LoRa and SMS.">
+<meta name="theme-color" content="#f6f1e7">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐟</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Tamma+2:wght@500;600;700&family=Noto+Sans+Kannada:wght@400;500;600&family=Noto+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body translate="no" class="notranslate">
+<header class="top">
+  <a class="brand" href="index.html">
+    <svg class="mark" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 14c6-9 18-10 25-2l6-6v16l-6-6c-7 8-19 7-25-2z" fill="#135e5a"/><circle cx="12" cy="12" r="1.8" fill="#fffdf8"/></svg>
+    <span>ಉಸಿರು</span>
+  </a>
+  <nav>
+    <a href="index.html" class="on" data-i18n="navHome">ಮುಖಪುಟ</a>
+    <a href="#live" data-i18n="navLive">ನೇರ ಮಾಹಿತಿ</a>
+    <a href="#analytics" id="navAna">ವಿಶ್ಲೇಷಣೆ</a>
+    <a href="#sim" data-i18n="navSim">ಇಂದು ರಾತ್ರಿ</a>
+    <a href="#how" data-i18n="navHow">ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ</a>
+    <a href="farmer.html" data-i18n="navFarmer">ರೈತರ ಪುಟ</a>
+  </nav>
+  <button class="lang" id="langBtn">English</button>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-text">
+      <p class="kicker" data-i18n="pill">LEAP ಹ್ಯಾಕಥಾನ್ 2026 · ಕೃಷಿ ತಂತ್ರಜ್ಞಾನ</p>
+      <h1 data-i18n="heroTitle">ರಾತ್ರಿ ಕೊಳದಲ್ಲಿ ಉಸಿರು ಕಡಿಮೆಯಾಗುವ ಮೊದಲೇ ರೈತರಿಗೆ ಎಚ್ಚರಿಕೆ</h1>
+      <p class="lead" data-i18n="heroLead">ಮೀನಿನ ಕೊಳಗಳಲ್ಲಿ ಮಧ್ಯರಾತ್ರಿಯಿಂದ ಬೆಳಗಿನ ಜಾವದವರೆಗೆ ಆಮ್ಲಜನಕ ಕುಸಿದು ಮೀನುಗಳು ಸಾಯುತ್ತವೆ. ಉಸಿರು pH, ನೀರಿನ ತಾಪಮಾನ ಮತ್ತು ಬೆಳಕಿನಿಂದ ಆಮ್ಲಜನಕವನ್ನು ಅಂದಾಜು ಮಾಡಿ, ಇಂದು ರಾತ್ರಿಯ ಅಪಾಯವನ್ನು ಮುಂಚಿತವಾಗಿ ಹೇಳುತ್ತದೆ.</p>
+      <ul class="facts">
+        <li data-i18n="f1">ದುಬಾರಿ ಆಮ್ಲಜನಕ ಸೆನ್ಸರ್ ಬೇಕಿಲ್ಲ</li>
+        <li data-i18n="f2">ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದೆಯೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ (LoRa)</li>
+        <li data-i18n="f3">ಕನ್ನಡ SMS ಮತ್ತು ಮನೆಯಲ್ಲಿ ಅಲಾರಂ</li>
+      </ul>
+      <p class="cta"><a class="btn" href="#live" data-i18n="heroCta">ನೇರ ಮಾಹಿತಿ ನೋಡಿ</a> <a class="link" href="farmer.html" data-i18n="heroCta2">ರೈತರ ಪುಟ</a></p>
+    </div>
+    <svg class="pond" viewBox="0 0 320 240" role="img" aria-label="pond at night">
+      <rect x="0" y="0" width="320" height="240" rx="18" fill="#1f4a52"/>
+      <circle cx="248" cy="52" r="20" fill="#f2d48a"/>
+      <circle cx="256" cy="46" r="18" fill="#1f4a52"/>
+      <g fill="#f6f1e7" opacity=".8"><circle cx="40" cy="34" r="1.6"/><circle cx="92" cy="60" r="1.2"/><circle cx="150" cy="28" r="1.5"/><circle cx="196" cy="74" r="1.1"/><circle cx="290" cy="98" r="1.3"/><circle cx="66" cy="96" r="1"/></g>
+      <path d="M0 132c30-8 52 6 80 0s52-10 80-2 54 8 80 0 54-8 80 0v112H0z" fill="#2f7470"/>
+      <path d="M0 150c26-6 50 6 78 0s54-9 82-1 52 8 80 0 54-7 80 0v92H0z" fill="#25615e"/>
+      <g stroke="#9fd0c7" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"><path d="M34 168c8-4 16-4 24 0"/><path d="M206 184c8-4 16-4 24 0"/><path d="M120 214c8-4 16-4 24 0"/></g>
+      <path d="M118 190c12-14 34-15 48-3l9-8v22l-9-8c-14 12-36 11-48-3z" fill="#d07a4c"/>
+      <circle cx="132" cy="188" r="2.4" fill="#fffdf8"/>
+      <g fill="none" stroke="#d6ece7" stroke-width="1.6"><circle cx="112" cy="176" r="3"/><circle cx="104" cy="164" r="2.2"/><circle cx="98" cy="154" r="1.6"/></g>
+    </svg>
+  </section>
+
+  <section id="live" class="live">
+    <div class="live-head">
+      <h2 data-i18n="liveTitle">ಕೊಳದ ನೇರ ಮಾಹಿತಿ</h2>
+      <span class="state"><span id="liveDot" class="dot off"></span><b id="liveState">…</b></span>
+    </div>
+    <p class="small mute" id="liveAge"></p>
+    <div id="hwBanner" class="hw-banner mute"></div>
+    <div class="live-grid">
+      <div id="liveBox" class="readings stale">
+        <div class="rd big"><span id="lkDo"></span><b id="lvDo">--</b></div>
+        <div class="rd"><span id="lkNow"></span><b id="lvNow" class="badge sm">--</b></div>
+        <div class="rd"><span id="lkTonight"></span><b id="lvTonight" class="badge sm">--</b></div>
+        <div class="rd"><span id="lkDanger"></span><b id="lvDanger">--</b></div>
+        <div class="rd"><span id="lkTop"></span><b id="lvTop">--</b></div>
+        <div class="rd"><span id="lkBottom"></span><b id="lvBottom">--</b></div>
+        <div class="rd"><span id="lkPh"></span><b id="lvPh">--</b></div>
+        <div class="rd"><span id="lkLight"></span><b id="lvLight">--</b></div>
+        <div class="rd"><span id="lkLevel"></span><b id="lvLevel">--</b></div>
+        <div class="rd"><span id="lkPump"></span><b id="lvPump">--</b></div>
+        <div class="rd"><span id="lkAlarm"></span><b id="lvAlarm">--</b></div>
+        <div class="rd"><span id="lkParts"></span><b id="lvParts" class="small">--</b></div>
+      </div>
+      <aside class="weather"><h3 id="wTitle">ಮೈಸೂರು ಹವಾಮಾನ (ನೇರ)</h3><div id="wBox"><p class="mute">…</p></div></aside>
+    </div>
+    <div id="hwBox" class="health">
+      <h3 id="hwTitle">ಸಾಧನದ ಆರೋಗ್ಯ</h3>
+      <div class="hw-units">
+        <div class="hw-unit"><h4 id="hwPondT"></h4><ul id="hwPond"></ul></div>
+        <div class="hw-unit"><h4 id="hwHouseT"></h4><ul id="hwHouse"></ul></div>
+      </div>
+    </div>
+    <p class="small mute" data-i18n="liveNote">ಈ ಸಂಖ್ಯೆಗಳು ಕೊಳದ ಘಟಕದ ಸೆನ್ಸರ್‌ಗಳಿಂದಲೇ ನೇರವಾಗಿ ಬರುತ್ತವೆ. ಸಾಧನ ಇಂಟರ್ನೆಟ್‌ಗೆ ಜೋಡಣೆಯಾಗದಿದ್ದರೆ, ಇಲ್ಲಿ ಯಾವುದೇ ಕಲ್ಪಿತ ಸಂಖ್ಯೆ ತೋರಿಸುವುದಿಲ್ಲ.</p>
+  </section>
+
+  <section id="analytics" class="live">
+    <div class="live-head">
+      <h2 id="anTitle">ನೈಜ ಮಾಹಿತಿಯ ವಿಶ್ಲೇಷಣೆ</h2>
+      <span id="anState" class="an-chip off">…</span>
+    </div>
+    <p class="mute" id="anLead"></p>
+    <p class="an-empty" id="anEmpty"></p>
+    <div id="anBox" hidden>
+      <p class="small mute" id="anRange"></p>
+      <dl class="an-stats" id="anStats"></dl>
+      <h3 id="anC1"></h3><div class="an-lg" id="anL1"></div><canvas id="anChartDo" class="an-chart" aria-label="Oxygen from the pond unit"></canvas>
+      <h3 id="anC2"></h3><div class="an-lg" id="anL2"></div><canvas id="anChartT" class="an-chart sm" aria-label="Water temperature from the pond unit"></canvas>
+      <h3 id="anC3"></h3><div class="an-lg" id="anL3"></div><canvas id="anChartL" class="an-chart sm" aria-label="Light from the pond unit"></canvas>
+      <h3 id="anEvT"></h3><ul class="an-events" id="anEvents"></ul>
+      <button class="btn" id="anCsv"></button>
+    </div>
+  </section>
+
+  <section id="sim" class="panel">
+    <h2 data-i18n="simTitle">ಇಂದು ರಾತ್ರಿ ಹೇಗಿರುತ್ತದೆ? (ಮಾದರಿ ಲೆಕ್ಕ)</h2>
+    <p class="mute" data-i18n="simLead">ದಿನದ ಪರಿಸ್ಥಿತಿ ಆಯ್ಕೆ ಮಾಡಿ. ಕೊಳದ ಘಟಕದಲ್ಲಿರುವ ಅದೇ ಗಣಿತ ಮಾದರಿ 24 ಗಂಟೆಯ ಆಮ್ಲಜನಕವನ್ನು ಲೆಕ್ಕ ಹಾಕುತ್ತದೆ.</p>
+    <div class="toggles" id="toggles">
+      <span class="tg" data-k="cloudy" data-i18n="tCloudy">ಮೋಡ ಕವಿದ ದಿನ</span>
+      <span class="tg" data-k="hot" data-i18n="tHot">ಬಿಸಿ ದಿನ</span>
+      <span class="tg" data-k="algaeCrash" data-i18n="tAlgae">ಪಾಚಿ ಸಾವು</span>
+      <span class="tg" data-k="lowWater" data-i18n="tLow">ನೀರು ಕಡಿಮೆ</span>
+      <span class="tg" data-k="pump" data-i18n="tPump">ಹಗಲು ಪಂಪ್ ಚಾಲೂ</span>
+    </div>
+    <canvas id="chart" width="1000" height="300" aria-label="Oxygen chart"></canvas>
+    <p class="small mute" data-i18n="chartNote">ದಪ್ಪ ಗೆರೆ = ಆಮ್ಲಜನಕ (mg/L). ಕೆಂಪು ಚುಕ್ಕೆ ಗೆರೆ = 3 mg/L ಅಪಾಯದ ಮಟ್ಟ. ಹಳದಿ ಪಟ್ಟಿ = ವಿದ್ಯುತ್ ಇರುವ ಸಮಯ (9–16).</p>
+    <div class="verdict">
+      <div class="badge" id="badge">--</div>
+      <dl class="nums">
+        <div><dt data-i18n="kLow">ಬೆಳಗಿನ ಜಾವದ ಆಮ್ಲಜನಕ</dt><dd id="vLow">--</dd></div>
+        <div><dt data-i18n="kDanger">ಅಪಾಯದ ಸಮಯ</dt><dd id="vDanger">--</dd></div>
+        <div><dt data-i18n="kPeak">ಹಗಲಿನ ಗರಿಷ್ಠ</dt><dd id="vPeak">--</dd></div>
+      </dl>
+    </div>
+    <p class="advice" id="advice"></p>
+  </section>
+
+  <section id="how">
+    <h2 data-i18n="howTitle">ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ</h2>
+    <ol class="steps">
+      <li><h3 data-i18n="h1">ಅಳೆಯುತ್ತದೆ</h3><p class="mute" data-i18n="h1p">pH, ಮೇಲ್ಮೈ ಮತ್ತು ತಳದ ತಾಪಮಾನ, ಬೆಳಕು, ನೀರಿನ ಮಟ್ಟ ಮತ್ತು ಪಂಪ್ ನೀರಿನ ಹರಿವು.</p></li>
+      <li><h3 data-i18n="h2">ಅಂದಾಜಿಸುತ್ತದೆ</h3><p class="mute" data-i18n="h2p">ಪಾಚಿ ಇಂಗಾಲವನ್ನು ಬಳಸಿದಷ್ಟೂ ಆಮ್ಲಜನಕ ಬಿಡುತ್ತದೆ. pH ಬದಲಾವಣೆಯಿಂದ ಆಮ್ಲಜನಕವನ್ನು ಲೆಕ್ಕ ಹಾಕುತ್ತದೆ.</p></li>
+      <li><h3 data-i18n="h3">ಮುನ್ಸೂಚನೆ</h3><p class="mute" data-i18n="h3p">ಸಂಜೆ 4:15ಕ್ಕೆ ಇಂದು ರಾತ್ರಿಯ ಅಪಾಯ ಮತ್ತು ಅಪಾಯದ ಸಮಯ ಹೇಳುತ್ತದೆ.</p></li>
+      <li><h3 data-i18n="h4">ಎಚ್ಚರಿಸುತ್ತದೆ</h3><p class="mute" data-i18n="h4p">ವಿದ್ಯುತ್ ಇರುವಾಗಲೇ ಪಂಪ್ ಚಾಲೂ, ರೈತರಿಗೆ ಕನ್ನಡ SMS, ಮನೆಯಲ್ಲಿ ಬಜರ್ ಮತ್ತು ದೀಪ.</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2 data-i18n="unitsTitle">ಎರಡು ಘಟಕಗಳು</h2>
+    <div class="units">
+      <div class="unit"><h3 data-i18n="u1">ಕೊಳದ ಘಟಕ (ESP1)</h3><p class="mute" data-i18n="u1p">ESP32, 2 ತಾಪಮಾನ ಪ್ರೋಬ್, pH, ಬೆಳಕು, ನೀರಿನ ಮಟ್ಟ, ಹರಿವು ಸೆನ್ಸರ್, ಪಂಪ್, LCD, 4G SMS, LoRa. ತನ್ನದೇ Wi‑Fi ಹಾಟ್‌ಸ್ಪಾಟ್ ಪುಟ ಮತ್ತು OTA ಅಪ್‌ಡೇಟ್.</p>
+        <p class="small">Wi‑Fi <b>USIRU-POND</b> · <span data-i18n="pass">ಪಾಸ್‌ವರ್ಡ್</span> <b>usiru1234</b> · <a href="http://192.168.4.1" target="_blank" rel="noopener">192.168.4.1</a></p></div>
+      <div class="unit"><h3 data-i18n="u2">ಮನೆ ಘಟಕ (ESP2)</h3><p class="mute" data-i18n="u2p">ESP32, LoRa, ಹಸಿರು/ಹಳದಿ/ಕೆಂಪು ದೀಪ, ಬಜರ್ ಮತ್ತು "ನಾನು ಎದ್ದಿದ್ದೇನೆ" ಬಟನ್. ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದೆ 2–5 ಕಿ.ಮೀ. ದೂರದಿಂದ ಎಚ್ಚರಿಕೆ.</p>
+        <p class="small">Wi‑Fi <b>USIRU-HOUSE</b> · <span data-i18n="pass">ಪಾಸ್‌ವರ್ಡ್</span> <b>usiru1234</b> · <a href="http://192.168.4.1" target="_blank" rel="noopener">192.168.4.1</a></p></div>
+    </div>
+  </section>
+
+  <section class="device">
+    <h2 data-i18n="devTitle">ಸಾಧನಕ್ಕೆ ಸಂಪರ್ಕಿಸಿ</h2>
+    <p class="mute" data-i18n="devLead">ಫೋನನ್ನು USIRU-POND ಅಥವಾ USIRU-HOUSE Wi‑Fi ಗೆ ಜೋಡಿಸಿ, ನಂತರ ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ. ಸಾಧನದ ಪುಟ ನೇರ ಮಾಹಿತಿ ತೋರಿಸುತ್ತದೆ.</p>
+    <div class="row" style="max-width:520px">
+      <input id="devIp" value="192.168.4.1" aria-label="device IP">
+      <button class="btn" id="devGo" data-i18n="devGo">ಸಾಧನದ ಪುಟ ತೆರೆಯಿರಿ</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <svg class="wave" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22c120-18 240 14 360 4s240-26 360-10 240 22 480 0V40H0z" fill="#135e5a"/></svg>
+  <div class="foot"><span data-i18n="foot">ತಂಡ git push and pray · ಚಂದನ್, ಮೋನಿಕಾ, ಸೃಜನ್ · LEAP ಹ್ಯಾಕಥಾನ್, ಮೈಸೂರು</span></div>
+</footer>
+
+<script src="js/model.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+<script src="js/health.js"></script>
+<script src="js/analytics.js"></script>
+<script src="js/live.js"></script>
+</body>
+</html>
