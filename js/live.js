@@ -12,11 +12,13 @@
     + '&current=temperature_2m,cloud_cover,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,cloud_cover_mean'
     + '&timezone=Asia%2FKolkata&forecast_days=1';
   const ONLINE_SEC = 330;   // newer than 5.5 min = online (normal mode sends every 2 min)
+  const SAMPLE_OFF = new URLSearchParams(location.search).get('sample') === '0';
 
   const TXT = {
     kn: {
       online: 'ಸಾಧನ ಸಂಪರ್ಕದಲ್ಲಿದೆ', offline: 'ಸಾಧನ ಸಂಪರ್ಕದಲ್ಲಿಲ್ಲ', never: 'ಇನ್ನೂ ಯಾವುದೇ ಮಾಹಿತಿ ಬಂದಿಲ್ಲ. ಕೊಳದ ಘಟಕವನ್ನು ಇಂಟರ್ನೆಟ್ Wi‑Fi ಗೆ ಜೋಡಿಸಿ.',
       ago: s => s < 60 ? s + ' ಸೆಕೆಂಡ್ ಹಿಂದೆ' : s < 3600 ? Math.round(s / 60) + ' ನಿಮಿಷ ಹಿಂದೆ' : Math.round(s / 3600) + ' ಗಂಟೆ ಹಿಂದೆ',
+      sampleState: 'ಮಾದರಿ ಮಾಹಿತಿ', sampleAge: 'ಮಾದರಿ ಮಾಹಿತಿ: ಕೊಳದ ಘಟಕ ಇನ್ನೂ ಜೋಡಣೆಯಾಗಿಲ್ಲ. ನಿಜವಾದ ರೀಡಿಂಗ್ ಬಂದ ತಕ್ಷಣ ತಾನಾಗಿಯೇ ಬದಲಾಗುತ್ತದೆ.',
       last: 'ಕೊನೆಯ ಮಾಹಿತಿ', devTime: 'ಸಾಧನದ ಸಮಯ', demo: 'DEMO (60x ವೇಗ)',
       do: 'ಆಮ್ಲಜನಕ (ಅಂದಾಜು)', top: 'ಮೇಲ್ಮೈ ತಾಪ', bottom: 'ತಳದ ತಾಪ', ph: 'pH', light: 'ಬೆಳಕು', level: 'ನೀರಿನ ಮಟ್ಟ',
       pump: 'ಪಂಪ್', on: 'ಚಾಲೂ', off: 'ನಿಂತಿದೆ', now: 'ಈಗ', tonight: 'ಇಂದು ರಾತ್ರಿ', danger: 'ಅಪಾಯದ ಸಮಯ', alarm: 'ಅಲಾರಂ', none: 'ಇಲ್ಲ',
@@ -33,6 +35,7 @@
     en: {
       online: 'Device online', offline: 'Device offline', never: 'No data yet. Connect the pond unit to an internet Wi‑Fi.',
       ago: s => s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago',
+      sampleState: 'Sample data', sampleAge: 'Sample data: the pond unit is not connected yet. Switches to real readings automatically.',
       last: 'Last reading', devTime: 'Device time', demo: 'DEMO (60x speed)',
       do: 'Oxygen (estimate)', top: 'Surface temp', bottom: 'Bottom temp', ph: 'pH', light: 'Light', level: 'Water level',
       pump: 'Pump', on: 'ON', off: 'OFF', now: 'Now', tonight: 'Tonight', danger: 'Danger time', alarm: 'Alarm', none: 'none',
@@ -52,7 +55,7 @@
   const num = (v, u) => (v === undefined || v === null || v === '--' || v === '' || isNaN(Number(v))) ? '--' : Number(v) + (u || '');
 
   let last = null, lastAt = 0, weather = null, weatherErr = false;
-  let history = [], firstPoll = true, lastId = '';   // [{t, d}] oldest -> newest, last 12 h (the relay keeps 12 h)
+  let history = [], firstPoll = true, lastId = '', sample = false;   // [{t, d}] oldest -> newest, last 12 h (the relay keeps 12 h)
 
   async function pollDevice() {
     try {
@@ -71,17 +74,26 @@
       const cut = Date.now() / 1000 - 43200; history = history.filter(h => h.t >= cut);
     } catch (e) { /* keep the old value, the age shows it */ }
     drawDevice();
-    if (window.UsiruAna && window.UsiruAna.update) window.UsiruAna.update(history, last, lastAt);
+    const V = view();
+    if (window.UsiruAna && window.UsiruAna.update) window.UsiruAna.update(V.history, V.last, V.lastAt, sample);
+  }
+
+  // real data if the pond unit sent anything in 12 h, else the labelled sample night (js/demo.js)
+  function view() {
+    if (history.length || SAMPLE_OFF || !window.UsiruDemo) { sample = false; return { last, lastAt, history }; }
+    sample = true;
+    const h = window.UsiruDemo.history(Date.now() / 1000), z = h[h.length - 1];
+    return { last: z.d, lastAt: z.t, history: h };
   }
 
   function drawDevice() {
     const box = $('liveBox'); if (!box) return;
-    const t = L();
+    const t = L(), V = view(), last = V.last, lastAt = V.lastAt;
     const age = lastAt ? Math.max(0, Math.round(Date.now() / 1000 - lastAt)) : null;
     const online = age !== null && age < ONLINE_SEC;
     $('liveDot').className = 'dot ' + (online ? 'on' : 'off');
-    $('liveState').textContent = online ? t.online : t.offline;
-    $('liveAge').textContent = last ? t.last + ': ' + t.ago(age) + (last.time ? ' · ' + t.devTime + ' ' + last.time : '') + (last.demo ? ' · ' + t.demo : '') : t.never;
+    $('liveState').textContent = sample ? t.sampleState : (online ? t.online : t.offline);
+    $('liveAge').textContent = sample ? t.sampleAge : last ? t.last + ': ' + t.ago(age) + (last.time ? ' · ' + t.devTime + ' ' + last.time : '') + (last.demo ? ' · ' + t.demo : '') : t.never;
     box.classList.toggle('stale', !online);
     const d = last || {};
     const set = (id, v) => { $(id).textContent = v; };
@@ -97,12 +109,12 @@
     set('lvDanger', last ? (d.danger || t.none) : '--');
     set('lvAlarm', last ? (d.alarm ? (d.alarmWhy || 'ON') : t.none) : '--');
     set('lvParts', last ? 'GSM ' + d.gsm + ' · LoRa ' + d.lora + ' · ' + (d.ver || '') : '--');
-    drawHealth(age);
+    drawHealth(age, V);
   }
 
-  function drawHealth(age) {
+  function drawHealth(age, V) {
     const box = $('hwBox'); if (!box || !window.UsiruHealth) return;
-    const t = L(), H = window.UsiruHealth.evaluate(last, age, history);
+    const t = L(), H = window.UsiruHealth.evaluate(V.last, age, V.history);
     const name = p => t.pn[p] || p;
     const reasonTxt = r => r.why === 'silent' ? (r.unit === 'house' ? t.hSilent : t.silent)
       : r.why === 'frozen' ? t.frozen(r.min) : r.why;

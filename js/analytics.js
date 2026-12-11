@@ -114,6 +114,7 @@
   const TXT = {
     kn: {
       nav: 'ವಿಶ್ಲೇಷಣೆ', title: 'ನೈಜ ಮಾಹಿತಿಯ ವಿಶ್ಲೇಷಣೆ', lead: 'ಕೊಳದ ಘಟಕ ನಿಜವಾಗಿ ಕಳುಹಿಸಿದ ಮಾಹಿತಿಯಿಂದಲೇ ಈ ಗ್ರಾಫ್‌ಗಳು (ಕಳೆದ 12 ಗಂಟೆ). ಯಾವುದೇ ಕಲ್ಪಿತ ಸಂಖ್ಯೆ ಇಲ್ಲ; ಮಾಹಿತಿ ಬರದ ಸಮಯ ಖಾಲಿಯಾಗಿ ಉಳಿಯುತ್ತದೆ.',
+      sample: 'ಮಾದರಿ ಮಾಹಿತಿ', leadSample: 'ಕೊಳದ ಘಟಕ ಜೋಡಣೆಯಾಗುವವರೆಗೆ ಒಂದು ಮಾದರಿ ರಾತ್ರಿಯನ್ನು ತೋರಿಸಲಾಗಿದೆ. ನಿಜವಾದ ಮಾಹಿತಿ ಬಂದ ತಕ್ಷಣ ಗ್ರಾಫ್‌ಗಳು ತಾನಾಗಿಯೇ ಬದಲಾಗುತ್ತವೆ.',
       live: 'ನೇರ', offline: t => 'ಸಂಪರ್ಕವಿಲ್ಲ · ಕೊನೆಯ ಮಾಹಿತಿ ' + t, nodata: 'ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ', demo: 'DEMO · ಕೊಳದ 60x ಗಡಿಯಾರ',
       empty: 'ಕೊಳದ ಘಟಕದಿಂದ ಇನ್ನೂ ಯಾವುದೇ ಮಾಹಿತಿ ಬಂದಿಲ್ಲ. ಅದು ಕಳುಹಿಸಿದ ತಕ್ಷಣ ಗ್ರಾಫ್‌ಗಳು ಇಲ್ಲಿ ಕಾಣುತ್ತವೆ.',
       range: (n, a, b, demo) => 'ರೀಡಿಂಗ್‌ಗಳು: ' + n + ' · ' + a + '–' + b + (demo ? ' (ಕೊಳದ ಗಡಿಯಾರದ ಸಮಯ)' : ''),
@@ -131,6 +132,7 @@
     },
     en: {
       nav: 'Analytics', title: 'Real data analytics', lead: 'Drawn only from what the pond unit really sent (last 12 hours). Nothing is made up; times with no data stay empty.',
+      sample: 'Sample data', leadSample: 'Showing a sample night until the pond unit connects. The graphs switch to its real readings automatically.',
       live: 'Live', offline: t => 'Offline · last data ' + t, nodata: 'No data yet', demo: 'DEMO · pond clock 60x',
       empty: 'No data from the pond unit yet. The graphs appear here as soon as it sends.',
       range: (n, a, b, demo) => 'Readings: ' + n + ' · ' + a + '–' + b + (demo ? ' (pond clock time)' : ''),
@@ -150,7 +152,7 @@
   const L = () => TXT[root.I18N && root.I18N.lang === 'en' ? 'en' : 'kn'];
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let data = { pts: [], stats: null }, lastAt = 0;
+  let data = { pts: [], stats: null }, lastAt = 0, isSample = false;
 
   function chart(id, pts, cfg) {
     const c = $(id); if (!c) return;
@@ -210,12 +212,13 @@
     const box = $('anBox'); if (!box) return;
     const t = L(), st = data.stats, pts = data.pts;
     const nav = $('navAna'); if (nav) nav.textContent = t.nav;
-    $('anTitle').textContent = t.title; $('anLead').textContent = t.lead;
+    $('anTitle').textContent = t.title; $('anLead').textContent = isSample ? t.leadSample : t.lead;
     $('anC1').textContent = t.c1; $('anC2').textContent = t.c2; $('anC3').textContent = t.c3;
     $('anEvT').textContent = t.evTitle; $('anCsv').textContent = t.csv;
     const age = lastAt ? Date.now() / 1000 - lastAt : null;
     const chip = $('anState');
     if (!pts.length) { chip.className = 'an-chip off'; chip.textContent = t.nodata; }
+    else if (isSample) { chip.className = 'an-chip sample'; chip.textContent = t.sample; }
     else if (age !== null && age < ONLINE_SEC) { chip.className = 'an-chip on'; chip.textContent = t.live + (st.demo ? ' · ' + t.demo : ''); }
     else { chip.className = 'an-chip off'; chip.textContent = t.offline(lastAt ? hhmm(Math.floor(istMin(lastAt))) : '--'); }
     $('anEmpty').textContent = t.empty;
@@ -251,8 +254,8 @@
     $('anEvents').innerHTML = evs.length ? evs.join('') : '<li class="mute">' + esc(t.evNone) + '</li>';
   }
 
-  function update(history, last, at) {
-    lastAt = at || 0;
+  function update(history, last, at, smp) {
+    lastAt = at || 0; isSample = !!smp;
     data = build(history, Date.now() / 1000);
     render();
   }
