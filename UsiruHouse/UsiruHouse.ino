@@ -9,10 +9,15 @@
  *  WIRING (GPIO numbers)
  *  ---------------------------------------------------------------------------------
  *  LoRa RA-02 433 MHz   -> NSS 5, SCK 18, MOSI 23, MISO 19, RST 14   (DIO0 not used, polled)
- *  GREEN LED            -> GPIO 13 -> 220 ohm -> GND
- *  YELLOW LED           -> GPIO 32 -> 220 ohm -> GND
- *  RED LED              -> GPIO 33 -> 220 ohm -> GND
+ *  BLUE LED             -> GPIO 13 -> 100 ohm -> GND   (replaces green; long leg to GPIO side)
+ *  YELLOW LED           -> GPIO 32 -> 220 ohm -> GND   (long leg to GPIO side)
+ *  RED LED              -> GPIO 33 -> 220 ohm -> GND   (long leg to GPIO side)
  *  Buzzer +             -> GPIO 27      (- to GND)
+ *
+ *  LAMPS: BLUE = pond fine (slow blink = waiting for first pond message)
+ *         YELLOW steady = careful tonight, YELLOW blinking = pond link lost
+ *         RED steady = danger forecast, RED fast blink + buzzer = get up now
+ *  TEST : type TEST in Serial Monitor (115200, Newline) -> each LED + buzzer one by one
  *  "I'm awake" button   -> GPIO 4 to GND (INPUT_PULLUP)
  *
  *  NETWORK (prototype - passwords are in the open on purpose)
@@ -24,6 +29,8 @@
  *  Web OTA              : http://192.168.4.1/update
  *  Internet OTA         : command "OTA" downloads OTA_URL when the board has internet over WiFi
  *
+ *  Matches USIRU-POND 1.1.0 (same LoRa 433 MHz / SF10 / sync 0x58 / CRC, same U8 packet).
+ *  RA-02 RST on GPIO 14 is optional: if it is not wired, nothing breaks.
  *  Packet from the pond: U8,seq,tonight,live,alarm,DOx10,dangerMinuteOfDay,flags,hh:mm
  *    tonight/live 0=GREEN 1=YELLOW 2=RED; flags 1=pump fault 2=low water 4=turnover
  *    8=no GSM 16=power window on
@@ -42,9 +49,12 @@
 #include <Update.h>
 #include <HTTPUpdate.h>
 #include <LoRa.h>
+#include "esp_system.h"
+#include "soc/soc.h"
+#include "soc/rtc_cntl_reg.h"
 
 // ------------------------------------------------------------------ version + secrets
-#define FW_VERSION   "USIRU-HOUSE 1.0.0"
+#define FW_VERSION   "USIRU-HOUSE 1.2.1"
 #define AP_SSID      "USIRU-HOUSE"
 #define AP_PASS      "usiru1234"
 #define WIFI_SSID    "git-push-and-pray"
@@ -61,7 +71,7 @@
 #define PIN_LORA_MOSI 23
 #define PIN_LORA_MISO 19
 #define PIN_LORA_RST  14
-#define PIN_GREEN     13
+#define PIN_BLUE      13      // blue LED in place of green
 #define PIN_YELLOW    32
 #define PIN_RED       33
 #define PIN_BUZZER    27
@@ -84,7 +94,7 @@ bool loraOk = false;
 unsigned long lastPktAt = 0, prevPktAt = 0, normalIv = 60000;
 unsigned long hbAt = 0, ackAt = 0, ackStart = 0, txGuard = 0;
 bool muted = false, acking = false;
-int prevAlarm = 0;
+int prevAlarm = 0, prevPower = -1;
 String logLines[12]; int logN = 0;
 String wifiSsid, wifiPass, otaUrl, otaStatus;
 bool staOk = false;
@@ -137,6 +147,9 @@ void loraLoop() {
         prevPktAt = lastPktAt; lastPktAt = now;
         if (P.alarm == 1 && prevAlarm == 0) { muted = false; acking = false; addLog(P.time + " NEW ALARM"); }   // new alarm un-mutes
         if (P.alarm == 0 && acking) { acking = false; addLog(P.time + " pond confirmed ack"); }
+        bool pw = P.flags & 16;
+        if (prevPower >= 0 && pw != (bool)prevPower) { addLog(P.time + (pw ? " 3-phase power back" : " 3-phase POWER CUT")); Serial.println(pw ? "3-phase power back" : "3-phase POWER CUT"); }
+        prevPower = pw ? 1 : 0;
         prevAlarm = P.alarm;
       }
     }
@@ -161,18 +174,22 @@ bool alarmState() { return P.valid && !linkLost() && (P.alarm == 1 || P.live == 
 void outputsLoop() {
   unsigned long now = millis();
   bool g = false, y = false, r = false, buz = false;
-  if (linkLost()) {
+  if (!P.valid && !linkLost()) {
+    g = (now / 1000) % 2;                                   // slow blue blink: waiting for pond
+  } else if (linkLost()) {
     y = (now / 500) % 2;                                    // blink yellow
     buz = !muted && (now % 60000) < 150;                    // one beep a minute
   } else if (alarmState()) {
     r = (now / 150) % 2;                                    // fast red blink
     buz = !muted && (now % 2000) < 700;                     // 0.7 s every 2 s
-  } else if (P.valid && (P.tonight == 1 || P.live == 1 || (P.tonight == 2 && P.alarm == 0))) {
+  } else if (P.valid && P.tonight == 2 && P.alarm == 0) {
+    r = true;                                               // danger forecast tonight, no alarm yet
+  } else if (P.valid && (P.tonight == 1 || P.live == 1)) {
     y = true;
   } else if (P.valid) {
     g = true;
   }
-  digitalWrite(PIN_GREEN, g); digitalWrite(PIN_YELLOW, y); digitalWrite(PIN_RED, r);
+  digitalWrite(PIN_BLUE, g); digitalWrite(PIN_YELLOW, y); digitalWrite(PIN_RED, r);
   digitalWrite(PIN_BUZZER, buz);
 }
 
@@ -180,6 +197,7 @@ void pressAwake(const String &by) {
   muted = true;
   if (P.valid) { acking = true; ackStart = millis(); ackAt = 0; }
   addLog(P.time + " button (" + by + ")");
+  Serial.println("Button pressed (" + by + ")");
   Serial.println("Muted locally, sending ACK to pond");
 }
 
@@ -211,7 +229,7 @@ function draw(){if(!S.ver)return;document.getElementById('ver').textContent=S.ve
 document.getElementById('l1').textContent=t('ಕೆರೆಯ ಸ್ಥಿತಿ','Pond status');document.getElementById('l2').textContent=t('ಇತ್ತೀಚಿನ ಘಟನೆಗಳು','Recent events');
 let st,cls;if(S.link==0){st=t('ಕೆರೆ ಸಂಪರ್ಕ ಕಡಿದಿದೆ','Pond link lost');cls='y'}else if(S.alarmState){st=t('ಎಚ್ಚರಿಕೆ! ಕೆರೆ ನೋಡಿ','ALARM! Check pond');cls='r'}else{const R=RK[Math.max(S.live,S.tonight)];st=t(R[0],R[1]);cls=R[2]}
 const e=document.getElementById('st');e.textContent=st;e.className='big '+cls;
-document.getElementById('sub').innerHTML=t('ಆಮ್ಲಜನಕ ','Oxygen ')+(S.do/10).toFixed(1)+' mg/L · '+t('ಕೆರೆ ಸಮಯ ','pond time ')+S.time+(S.danger?' · '+t('ಅಪಾಯದ ಸಮಯ ','danger at ')+S.danger:'')+' · RSSI '+S.rssi+(S.muted?' · '+t('ಶಬ್ದ ನಿಲ್ಲಿಸಲಾಗಿದೆ','muted'):'');
+document.getElementById('sub').innerHTML=t('ಆಮ್ಲಜನಕ ','Oxygen ')+(S.do/10).toFixed(1)+' mg/L · '+t('ಕೆರೆ ಸಮಯ ','pond time ')+S.time+(S.danger?' · '+t('ಅಪಾಯದ ಸಮಯ ','danger at ')+S.danger:'')+' · '+t('3-ಫೇಸ್ ','3-phase ')+(S.power?'ON':'off')+' · RSSI '+S.rssi+(S.muted?' · '+t('ಶಬ್ದ ನಿಲ್ಲಿಸಲಾಗಿದೆ','muted'):'');
 document.getElementById('log').textContent=S.log.join('\n')}
 async function poll(){try{S=await (await fetch('/api/status')).json();draw()}catch(e){}}
 async function ack(){await fetch('/api/ack');poll()}
@@ -231,7 +249,7 @@ String statusJson() {
   j += "\"valid\":" + String(P.valid ? 1 : 0) + ",\"link\":" + String(linkLost() ? 0 : 1) + ",";
   j += "\"seq\":" + String(P.seq) + ",\"tonight\":" + String(P.tonight) + ",\"live\":" + String(P.live) + ",\"alarm\":" + String(P.alarm) + ",";
   j += "\"alarmState\":" + String(alarmState() ? 1 : 0) + ",\"do\":" + String(P.do10) + ",\"danger\":\"" + hhmm(P.dangerMin) + "\",";
-  j += "\"flags\":" + String(P.flags) + ",\"time\":\"" + P.time + "\",\"rssi\":" + String(P.rssi) + ",\"muted\":" + String(muted ? 1 : 0) + ",";
+  j += "\"flags\":" + String(P.flags) + ",\"time\":\"" + P.time + "\",\"power\":" + String((P.flags & 16) ? 1 : 0) + ",\"rssi\":" + String(P.rssi) + ",\"muted\":" + String(muted ? 1 : 0) + ",";
   j += "\"lora\":" + String(loraOk ? 1 : 0) + ",\"ageS\":" + String(P.valid ? (long)((millis() - lastPktAt) / 1000) : -1L) + ",";
   j += "\"wifi\":\"" + String(staOk ? WiFi.localIP().toString() : String("hotspot only")) + "\",\"log\":[";
   for (int i = 0; i < logN; i++) { if (i) j += ","; j += "\"" + logLines[i] + "\""; }
@@ -244,7 +262,8 @@ String statusText() {
   if (!P.valid) s += "No packet from pond yet\n";
   else s += "Pond " + P.time + "  tonight " + RISK_TXT[P.tonight] + "  live " + RISK_TXT[P.live] + "  alarm " + String(P.alarm) +
             "  DO " + String(P.do10 / 10.0, 1) + "  danger " + hhmm(P.dangerMin) + "  flags " + String(P.flags) + "  RSSI " + String(P.rssi) +
-            "  age " + String((millis() - lastPktAt) / 1000) + "s\n";
+            "  age " + String((millis() - lastPktAt) / 1000) + "s" +
+            "  3-phase " + ((P.flags & 16) ? "ON" : "off") + "\n";
   s += String("Link ") + (linkLost() ? "LOST" : "ok") + "  muted " + (muted ? "yes" : "no") + "  LoRa " + (loraOk ? "OK" : "MISSING") +
        "  WiFi " + (staOk ? WiFi.localIP().toString() : String("hotspot only")) + "\n";
   return s;
@@ -260,6 +279,21 @@ void otaFromInternet() {
 
 void saveWifi() { prefs.begin("usiruh", false); prefs.putString("wssid", wifiSsid); prefs.putString("wpass", wifiPass); prefs.putString("ota", otaUrl); prefs.end(); }
 
+// ------------------------------------------------------------------ hardware self-test
+const char *ledName(int pin) { return pin == PIN_BLUE ? "BLUE (GPIO 13)" : pin == PIN_YELLOW ? "YELLOW (GPIO 32)" : "RED (GPIO 33)"; }
+void allOff() { digitalWrite(PIN_BLUE, LOW); digitalWrite(PIN_YELLOW, LOW); digitalWrite(PIN_RED, LOW); digitalWrite(PIN_BUZZER, LOW); }
+void pulse(int pin, unsigned ms) { allOff(); Serial.printf("  %s ON\n", pin == PIN_BUZZER ? "BUZZER (GPIO 27)" : ledName(pin)); digitalWrite(pin, HIGH); delay(ms); digitalWrite(pin, LOW); delay(200); }
+String selfTest() {
+  Serial.println("TEST: each part turns on alone for 1 s. Watch which one stays dark.");
+  int leds[3] = {PIN_BLUE, PIN_YELLOW, PIN_RED};
+  for (int i = 0; i < 3; i++) pulse(leds[i], 1000);
+  pulse(PIN_BUZZER, 300);
+  String s = "LoRa " + String(loraOk ? "OK" : "MISSING (check NSS 5, SCK 18, MOSI 23, MISO 19, RST 14, 3V3, GND)") + "\n";
+  s += "Button GPIO 4 now " + String(digitalRead(PIN_BTN) == LOW ? "PRESSED" : "up") + " (press it: Serial prints 'button')\n";
+  s += "If a LED stayed dark: flip it (long leg to the GPIO side) or check its resistor/pin.";
+  return s;
+}
+
 String handleCommand(String c) {
   c.trim(); String up = c; up.toUpperCase();
   String arg = c.indexOf(' ') > 0 ? c.substring(c.indexOf(' ') + 1) : ""; arg.trim();
@@ -268,12 +302,17 @@ String handleCommand(String c) {
     if (up == "DIAG") s += "Button " + String(digitalRead(PIN_BTN) == LOW ? "PRESSED" : "up") + "  free heap " + String(ESP.getFreeHeap()) + "\n";
     return s;
   }
+  if (up == "TEST") return selfTest();
+  if (up == "BLUE" || up == "YELLOW" || up == "RED" || up == "BUZZ") {
+    int pin = up == "BLUE" ? PIN_BLUE : up == "YELLOW" ? PIN_YELLOW : up == "RED" ? PIN_RED : PIN_BUZZER;
+    pulse(pin, 3000); return up + " was on for 3 s";
+  }
   if (up == "OK" || up == "ACK") { pressAwake("command"); return "Muted, ACK sent to pond"; }
   if (up.startsWith("WIFI ")) { int sp = arg.indexOf(' '); wifiSsid = sp > 0 ? arg.substring(0, sp) : arg; wifiPass = sp > 0 ? arg.substring(sp + 1) : ""; saveWifi(); WiFi.disconnect(); WiFi.begin(wifiSsid.c_str(), wifiPass.c_str()); return "WiFi joining " + wifiSsid; }
   if (up.startsWith("OTAURL ")) { otaUrl = arg; saveWifi(); return "OTA URL " + otaUrl; }
   if (up == "OTA") { otaFromInternet(); return otaStatus; }
   if (up == "REBOOT") { ESP.restart(); return "rebooting"; }
-  return "Commands: STATUS DIAG OK WIFI <ssid> <pass> OTA OTAURL <url> REBOOT";
+  return "Commands: STATUS DIAG TEST BLUE YELLOW RED BUZZ OK WIFI <ssid> <pass> OTA OTAURL <url> REBOOT";
 }
 
 bool needAuth() { if (!web.authenticate(WEB_USER, WEB_PASS)) { web.requestAuthentication(); return true; } return false; }
@@ -284,6 +323,7 @@ void webBegin() {
   prefs.end();
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PASS);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // lower WiFi current: stops power-bank brownout reboots
   Serial.printf("Hotspot: %s / %s  ->  http://%s\n", AP_SSID, AP_PASS, WiFi.softAPIP().toString().c_str());
   if (wifiSsid.length()) WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
   web.on("/", []() { web.send_P(200, "text/html; charset=utf-8", PAGE); });
@@ -334,19 +374,24 @@ void serialLoop() {
 
 // ------------------------------------------------------------------ SETUP / LOOP
 void setup() {
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);   // prototype on power bank: don't reboot on WiFi current dips
   Serial.begin(115200);
   delay(300);
   Serial.println("\n\n===== " FW_VERSION " =====");
-  pinMode(PIN_GREEN, OUTPUT); pinMode(PIN_YELLOW, OUTPUT); pinMode(PIN_RED, OUTPUT); pinMode(PIN_BUZZER, OUTPUT);
+  esp_reset_reason_t rr = esp_reset_reason();
+  Serial.printf("Reset reason: %d%s\n", (int)rr, rr == ESP_RST_BROWNOUT ? "  (BROWNOUT: power too weak, use a better USB cable/power bank)" : "");
+  pinMode(PIN_BLUE, OUTPUT); pinMode(PIN_YELLOW, OUTPUT); pinMode(PIN_RED, OUTPUT); pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_BTN, INPUT_PULLUP);
   // LED sweep test at boot (only time we use delay)
-  int leds[3] = {PIN_GREEN, PIN_YELLOW, PIN_RED};
-  for (int i = 0; i < 3; i++) { digitalWrite(leds[i], HIGH); delay(250); digitalWrite(leds[i], LOW); }
+  int leds[3] = {PIN_BLUE, PIN_YELLOW, PIN_RED};
+  const char *nm[3] = {"BLUE", "YELLOW", "RED"};
+  for (int i = 0; i < 3; i++) { Serial.printf("Boot test: %s\n", nm[i]); digitalWrite(leds[i], HIGH); delay(400); digitalWrite(leds[i], LOW); }
   digitalWrite(PIN_BUZZER, HIGH); delay(100); digitalWrite(PIN_BUZZER, LOW);
   loraBegin();
+  delay(200);                                  // let the supply settle before WiFi starts
   webBegin();
   addLog("boot");
-  Serial.println("Ready. Type STATUS");
+  Serial.println("Ready. Type STATUS or TEST");
 }
 
 void loop() {
