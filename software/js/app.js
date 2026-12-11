@@ -9,7 +9,8 @@
   });
   document.getElementById('devGo').addEventListener('click', () => {
     const ip = document.getElementById('devIp').value.trim().replace(/^https?:\/\//, '');
-    if (/^[\w.-]+(:\d+)?$/.test(ip)) window.open('http://' + ip + '/', '_blank', 'noopener');
+    // opens a preview of the device page (sample data) with a link to the real one at http://<ip>/
+    if (/^[\w.-]+(:\d+)?$/.test(ip)) window.open('device.html?ip=' + encodeURIComponent(ip), '_blank', 'noopener');
   });
 
   function draw(r) {

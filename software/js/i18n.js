@@ -2,7 +2,7 @@
 (function () {
   const EN = {
     navHome: 'Home', navLive: 'Live', navSim: 'Tonight',
-    liveTitle: 'Live from the pond', liveNote: 'These numbers come straight from the pond unit sensors. If the device is not online, nothing made-up is shown here.', navHow: 'How it works', navFarmer: 'Farmer page',
+    liveTitle: 'Live from the pond', liveNote: 'These numbers come straight from the pond unit sensors. Until the unit connects, clearly marked sample numbers are shown.', navHow: 'How it works', navFarmer: 'Farmer page',
     pill: 'LEAP Hackathon 2026 · Agritech',
     heroTitle: 'Warn the farmer before the pond runs out of oxygen at night',
     heroLead: 'Fish ponds lose oxygen between midnight and dawn and the fish die. USIRU estimates oxygen from pH, water temperature and light, and tells the farmer about tonight\'s danger hours in advance.',
