@@ -4,7 +4,10 @@
      every 20 s in DEMO mode, and at once when the verdict, pump or alarm changes.
    - Weather comes from Open-Meteo (free, no key). */
 (function () {
-  const RELAY = 'https://ntfy.sh/usiru-gpp-pond-2026/json?poll=1&since=latest';
+  const RELAY = 'https://ntfy.sh/usiru-gpp-pond-2026/json?poll=1&since=';   // + 'latest' or '2h' (first load, for the frozen check)
+  // testing only: ?relay=<same-site path> reads recorded posts instead of the live relay
+  const qRelay = new URLSearchParams(location.search).get('relay');
+  const RELAY_URL = qRelay && qRelay.startsWith('/') ? qRelay + '?since=' : RELAY;
   const WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=12.2958&longitude=76.6394'
     + '&current=temperature_2m,cloud_cover,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,cloud_cover_mean'
     + '&timezone=Asia%2FKolkata&forecast_days=1';
@@ -19,6 +22,12 @@
       pump: 'ಪಂಪ್', on: 'ಚಾಲೂ', off: 'ನಿಂತಿದೆ', now: 'ಈಗ', tonight: 'ಇಂದು ರಾತ್ರಿ', danger: 'ಅಪಾಯದ ಸಮಯ', alarm: 'ಅಲಾರಂ', none: 'ಇಲ್ಲ',
       lv: ['ಸುರಕ್ಷಿತ', 'ಎಚ್ಚರ', 'ಅಪಾಯ'], parts: 'ಭಾಗಗಳು',
       wTitle: 'ಮೈಸೂರು ಹವಾಮಾನ (ನೇರ)', wNow: 'ಈಗ', wCloud: 'ಮೋಡ', wMax: 'ಇಂದಿನ ಗರಿಷ್ಠ', wMin: 'ಕನಿಷ್ಠ', wSun: 'ಸೂರ್ಯೋದಯ / ಸೂರ್ಯಾಸ್ತ', wAvg: 'ಇಂದಿನ ಸರಾಸರಿ', wHum: 'ತೇವಾಂಶ',
+      hwTitle: 'ಸಾಧನದ ಆರೋಗ್ಯ', pondUnit: 'ಕೊಳದ ಘಟಕ', houseUnit: 'ಮನೆಯ ಘಟಕ', ok: 'ಸರಿ', fault: 'ದೋಷ', unknown: 'ಗೊತ್ತಿಲ್ಲ', silent: 'ಮಾಹಿತಿ ಬರುತ್ತಿಲ್ಲ',
+      bOk: 'ಎಲ್ಲಾ ಭಾಗಗಳು ಸರಿಯಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತಿವೆ', bFault: 'ಹಾರ್ಡ್‌ವೇರ್ ದೋಷ: ', bNoData: 'ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ, ಸಾಧನದ ಆರೋಗ್ಯ ತಿಳಿಯದು',
+      bSilent: m => 'ಕೊಳದ ಘಟಕದಿಂದ ' + m + ' ನಿಮಿಷದಿಂದ ಮಾಹಿತಿ ಬಂದಿಲ್ಲ: ವಿದ್ಯುತ್, Wi‑Fi ಅಥವಾ ಬೋರ್ಡ್ ಹಾಳಾಗಿರಬಹುದು. ಘಟಕವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+      frozen: m => 'ರೀಡಿಂಗ್‌ಗಳು ' + m + ' ನಿಮಿಷದಿಂದ ಬದಲಾಗಿಲ್ಲ (ಸೆನ್ಸರ್/ಫರ್ಮ್‌ವೇರ್ ನಿಂತಿದೆ)', hSilent: 'ಮನೆಯ ಘಟಕ ಮೌನವಾಗಿದೆ (ವಿದ್ಯುತ್/LoRa)',
+      pn: { top: 'ಮೇಲ್ಮೈ ತಾಪ ಸೆನ್ಸರ್', bottom: 'ತಳದ ತಾಪ ಸೆನ್ಸರ್', ph: 'pH ಸೆನ್ಸರ್', light: 'ಬೆಳಕಿನ ಸೆನ್ಸರ್ (LDR)', level: 'ನೀರಿನ ಮಟ್ಟ ಸೆನ್ಸರ್', pump: 'ಪಂಪ್ / ಹರಿವು ಸೆನ್ಸರ್', lcd: 'LCD ಪರದೆ', lora: 'LoRa ರೇಡಿಯೋ', gsm: '4G ಮೋಡೆಮ್ (SMS)',
+        button: 'ಬಟನ್', pondlink: 'ಕೊಳದ ಸಂಪರ್ಕ', green: 'ಹಸಿರು LED', yellow: 'ಹಳದಿ LED', red: 'ಕೆಂಪು LED', buzzer: 'ಬಜರ್', do: 'ಆಮ್ಲಜನಕ ಅಂದಾಜು', sensors: 'ಸೆನ್ಸರ್‌ಗಳು', unit: 'ಘಟಕ' },
       wFail: 'ಹವಾಮಾನ ಸಿಗಲಿಲ್ಲ (ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ)', wSrc: 'ಮೂಲ: Open-Meteo', wSet: 'ಕೆಳಗಿನ ಲೆಕ್ಕಕ್ಕೆ ಇಂದಿನ ಹವಾಮಾನವನ್ನೇ ಆಯ್ಕೆ ಮಾಡಲಾಗಿದೆ.'
     },
     en: {
@@ -29,6 +38,12 @@
       pump: 'Pump', on: 'ON', off: 'OFF', now: 'Now', tonight: 'Tonight', danger: 'Danger time', alarm: 'Alarm', none: 'none',
       lv: ['SAFE', 'CAREFUL', 'DANGER'], parts: 'Parts',
       wTitle: 'Mysuru weather (live)', wNow: 'Now', wCloud: 'Cloud', wMax: 'Today max', wMin: 'min', wSun: 'Sunrise / sunset', wAvg: 'today average', wHum: 'Humidity',
+      hwTitle: 'Device health', pondUnit: 'Pond unit', houseUnit: 'House unit', ok: 'OK', fault: 'FAULT', unknown: 'unknown', silent: 'not sending',
+      bOk: 'All parts are working', bFault: 'Hardware fault: ', bNoData: 'No data yet, device health unknown',
+      bSilent: m => 'Pond unit has sent nothing for ' + m + ' min: power, Wi‑Fi or the board may have failed. Check the unit.',
+      frozen: m => 'readings unchanged for ' + m + ' min (sensor or firmware stuck)', hSilent: 'House unit is silent (power/LoRa)',
+      pn: { top: 'Surface temp sensor', bottom: 'Bottom temp sensor', ph: 'pH sensor', light: 'Light sensor (LDR)', level: 'Water level sensor', pump: 'Pump / flow sensor', lcd: 'LCD screen', lora: 'LoRa radio', gsm: '4G modem (SMS)',
+        button: 'Button', pondlink: 'Pond link', green: 'Green LED', yellow: 'Yellow LED', red: 'Red LED', buzzer: 'Buzzer', do: 'Oxygen estimate', sensors: 'Sensors', unit: 'Unit' },
       wFail: 'Could not load weather (check internet)', wSrc: 'Source: Open-Meteo', wSet: 'The forecast below is set from today\'s real weather.'
     }
   };
@@ -37,18 +52,22 @@
   const num = (v, u) => (v === undefined || v === null || v === '--' || v === '' || isNaN(Number(v))) ? '--' : Number(v) + (u || '');
 
   let last = null, lastAt = 0, weather = null, weatherErr = false;
+  let history = [], firstPoll = true;   // [{t, d}] oldest -> newest, last 2 h
 
   async function pollDevice() {
     try {
-      const txt = await fetch(RELAY, { cache: 'no-store' }).then(r => r.text());
+      const txt = await fetch(RELAY_URL + (firstPoll ? '2h' : 'latest'), { cache: 'no-store' }).then(r => r.text());
+      firstPoll = false;
       const lines = txt.trim().split('\n').filter(Boolean);
-      for (const ln of lines.reverse()) {
-        const ev = JSON.parse(ln);
+      for (const ln of lines) {                       // oldest first
+        let ev; try { ev = JSON.parse(ln); } catch (e) { continue; }
         if (ev.event !== 'message') continue;
         let d; try { d = JSON.parse(ev.message); } catch (e) { continue; }
         if (d.test || d.dev !== 'pond') continue;        // ignore test posts
-        last = d; lastAt = ev.time; break;
+        if (!history.length || ev.time > history[history.length - 1].t) history.push({ t: ev.time, d });
+        if (ev.time >= lastAt) { last = d; lastAt = ev.time; }
       }
+      const cut = Date.now() / 1000 - 7200; history = history.filter(h => h.t >= cut);
     } catch (e) { /* keep the old value, the age shows it */ }
     drawDevice();
   }
@@ -76,6 +95,31 @@
     set('lvDanger', last ? (d.danger || t.none) : '--');
     set('lvAlarm', last ? (d.alarm ? (d.alarmWhy || 'ON') : t.none) : '--');
     set('lvParts', last ? 'GSM ' + d.gsm + ' · LoRa ' + d.lora + ' · ' + (d.ver || '') : '--');
+    drawHealth(age);
+  }
+
+  function drawHealth(age) {
+    const box = $('hwBox'); if (!box || !window.UsiruHealth) return;
+    const t = L(), H = window.UsiruHealth.evaluate(last, age, history);
+    const name = p => t.pn[p] || p;
+    const reasonTxt = r => r.why === 'silent' ? (r.unit === 'house' ? t.hSilent : t.silent)
+      : r.why === 'frozen' ? t.frozen(r.min) : r.why;
+    const ban = $('hwBanner');
+    let cls = 'ok', msg = t.bOk;
+    if (H.state === 'nodata') { cls = 'mute'; msg = t.bNoData; }
+    else if (H.state === 'silent') { cls = 'bad'; msg = t.bSilent(Math.round(age / 60)); }
+    else if (H.state === 'fault') {
+      cls = 'bad';
+      msg = t.bFault + H.reasons.map(r => (r.unit === 'house' ? t.houseUnit : t.pondUnit) + ' → ' + name(r.part) + ' (' + reasonTxt(r) + ')').join(' · ');
+    }
+    ban.className = 'hw-banner ' + cls; ban.textContent = (cls === 'bad' ? '⚠ ' : cls === 'ok' ? '✓ ' : '') + msg;
+    const unitHead = (u, s) => u + ' · <span class="hw-st ' + s + '">' + (t[s] || s) + '</span>';
+    const list = arr => arr.map(x => '<li class="' + x.state + '"><span>' + name(x.part) + '</span><b>' + (x.state === 'fault' ? x.why : t[x.state]) + '</b></li>').join('');
+    $('hwTitle').textContent = t.hwTitle;
+    $('hwPondT').innerHTML = unitHead(t.pondUnit, H.unitPond);
+    $('hwHouseT').innerHTML = unitHead(t.houseUnit, H.unitHouse);
+    $('hwPond').innerHTML = list(H.pond);
+    $('hwHouse').innerHTML = list(H.house);
   }
 
   async function loadWeather() {

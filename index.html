@@ -62,6 +62,7 @@
       <span class="state"><span id="liveDot" class="dot off"></span><b id="liveState">…</b></span>
     </div>
     <p class="small mute" id="liveAge"></p>
+    <div id="hwBanner" class="hw-banner mute"></div>
     <div class="live-grid">
       <div id="liveBox" class="readings stale">
         <div class="rd big"><span id="lkDo"></span><b id="lvDo">--</b></div>
@@ -78,6 +79,13 @@
         <div class="rd"><span id="lkParts"></span><b id="lvParts" class="small">--</b></div>
       </div>
       <aside class="weather"><h3 id="wTitle">ಮೈಸೂರು ಹವಾಮಾನ (ನೇರ)</h3><div id="wBox"><p class="mute">…</p></div></aside>
+    </div>
+    <div id="hwBox" class="health">
+      <h3 id="hwTitle">ಸಾಧನದ ಆರೋಗ್ಯ</h3>
+      <div class="hw-units">
+        <div class="hw-unit"><h4 id="hwPondT"></h4><ul id="hwPond"></ul></div>
+        <div class="hw-unit"><h4 id="hwHouseT"></h4><ul id="hwHouse"></ul></div>
+      </div>
     </div>
     <p class="small mute" data-i18n="liveNote">ಈ ಸಂಖ್ಯೆಗಳು ಕೊಳದ ಘಟಕದ ಸೆನ್ಸರ್‌ಗಳಿಂದಲೇ ನೇರವಾಗಿ ಬರುತ್ತವೆ. ಸಾಧನ ಇಂಟರ್ನೆಟ್‌ಗೆ ಜೋಡಣೆಯಾಗದಿದ್ದರೆ, ಇಲ್ಲಿ ಯಾವುದೇ ಕಲ್ಪಿತ ಸಂಖ್ಯೆ ತೋರಿಸುವುದಿಲ್ಲ.</p>
   </section>
@@ -143,6 +151,7 @@
 <script src="js/model.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
+<script src="js/health.js"></script>
 <script src="js/live.js"></script>
 </body>
 </html>

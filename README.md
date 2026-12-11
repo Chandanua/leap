@@ -21,6 +21,7 @@ js/i18n.js        Kannada / English switch
 js/app.js         home page simulator + chart
 js/farmer.js      React farmer page
 js/live.js        live pond data + Mysuru weather
+js/health.js      hardware health: which unit + part failed (tests: node tools/test_health.js)
 ```
 
 ## Run on your laptop
